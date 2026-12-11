@@ -20,19 +20,8 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.platform }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - platform: windows
-            os: windows-latest
-          - platform: macos
-            os: macos-latest
-          - platform: linux
-            os: ubuntu-latest
+    name: Build Tre Windows installer
+    runs-on: windows-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -47,6 +36,7 @@ jobs:
         run: npm ci
 
       - name: Set application version from tag
+        id: version
         shell: bash
         run: |
           version="$RELEASE_VERSION"
@@ -58,11 +48,20 @@ jobs:
             exit 1
           fi
           npm version "$version" --no-git-tag-version --allow-same-version
+          echo "value=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Build and publish Electron app
-        run: npm run build && npx electron-builder --publish always
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build Tre installer and updater metadata
+        run: npm run build && npx electron-builder --win nsis --publish never
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: |
+            dist/Tre-${{ steps.version.outputs.value }}.exe
+            dist/Tre-${{ steps.version.outputs.value }}.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
 
   build-apk:
     name: Build Android APK
@@ -84,6 +83,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install Android SDK packages
         run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
@@ -95,6 +96,7 @@ jobs:
         run: bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="$ANDROID_HOME"
 
       - name: Set version and create a release signing key
+        id: version
         working-directory: android
         run: |
           version="$RELEASE_VERSION"
@@ -113,6 +115,7 @@ jobs:
             fs.writeFileSync("twa-manifest.json", `${JSON.stringify(manifest, null, 2)}\n`);
           '
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "value=$version" >> "$GITHUB_OUTPUT"
           key_password="$(openssl rand -hex 24)"
           echo "BUBBLEWRAP_KEYSTORE_PASSWORD=$key_password" >> "$GITHUB_ENV"
           echo "BUBBLEWRAP_KEY_PASSWORD=$key_password" >> "$GITHUB_ENV"
@@ -141,12 +144,18 @@ jobs:
           path: android/app-release-signed.apk
           if-no-files-found: error
 
-  publish-apk:
-    name: Add APK to GitHub Release
+  publish-release:
+    name: Publish Tre EXE and APK
     needs: [build, build-apk]
     runs-on: ubuntu-latest
     steps:
-      - name: Download APK artifact
+      - name: Download Windows installer and updater metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: release-assets
+
+      - name: Download Android APK
         uses: actions/download-artifact@v4
         with:
           name: android-apk
@@ -155,11 +164,18 @@ jobs:
       - name: Rename APK asset
         run: mv release-assets/app-release-signed.apk release-assets/Tre.apk
 
-      - name: Publish APK asset
-        uses: softprops/action-gh-release@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: ${{ env.RELEASE_TAG }}
-          files: release-assets/Tre.apk
-          overwrite_files: true
-          fail_on_unmatched_files: true
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ env.RELEASE_VERSION }}
+          RELEASE_TAG: ${{ env.RELEASE_TAG }}
+        run: |
+          version="${VERSION#v}"
+          gh release create "$RELEASE_TAG" \
+            "release-assets/Tre-${version}.exe" \
+            "release-assets/Tre-${version}.exe.blockmap" \
+            release-assets/latest.yml \
+            release-assets/Tre.apk \
+            --title "Tre ${version}" \
+            --generate-notes \
+            --target "$GITHUB_SHA"
