@@ -4,6 +4,16 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version without a v prefix (for example 1.2.3)
+        required: true
+        type: string
+
+env:
+  RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+  RELEASE_TAG: ${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
 
 permissions:
   contents: write
@@ -36,6 +46,19 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Set application version from tag
+        shell: bash
+        run: |
+          version="$RELEASE_VERSION"
+          if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
+            version="${version#v}"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release version must be numeric, got: $RELEASE_VERSION"
+            exit 1
+          fi
+          npm version "$version" --no-git-tag-version --allow-same-version
+
       - name: Build and publish Electron app
         run: npm run build && npx electron-builder --publish always
         env:
@@ -45,117 +68,77 @@ jobs:
     name: Build Android APK
     runs-on: ubuntu-latest
     steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Generate APK with PWABuilder
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install Bubblewrap
+        run: npm install --global @bubblewrap/cli@1.28.1
+
+      - name: Configure Bubblewrap
+        run: bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="$ANDROID_HOME"
+
+      - name: Set version and create a release signing key
+        working-directory: android
         run: |
-          node <<'NODE'
-          const fs = require("node:fs");
-          const path = require("node:path");
-
-          const version = process.env.GITHUB_REF_NAME.replace(/^v/, "");
-          if (!/^\d+(?:\.\d+){1,3}$/.test(version)) {
-            throw new Error(`Tag must contain a numeric app version, got: ${process.env.GITHUB_REF_NAME}`);
-          }
-
-          const pwaUrl = new URL("https://tre-ai-app.vercel.app/");
-          const apkRequest = {
-            packageId: "com.harikabey.tremeji",
-            pwaUrl: pwaUrl.toString(),
-            analysisId: null,
-            name: "Tre-meji",
-            launcherName: "Tre",
-            appVersion: version,
-            appVersionCode: Number(process.env.GITHUB_RUN_NUMBER),
-            display: "standalone",
-            host: pwaUrl.origin,
-            themeColor: "#0a0e14",
-            themeColorDark: "#0a0e14",
-            navigationColor: "#0a0e14",
-            navigationColorDark: "#0a0e14",
-            navigationDividerColor: "#0a0e14",
-            navigationDividerColorDark: "#0a0e14",
-            backgroundColor: "#0a0e14",
-            startUrl: "/",
-            iconUrl: new URL("/icon-512.png", pwaUrl).toString(),
-            maskableIconUrl: new URL("/icon-512.png", pwaUrl).toString(),
-            monochromeIconUrl: new URL("/icon-512.png", pwaUrl).toString(),
-            shortcuts: [],
-            additionalTrustedOrigins: [],
-            includeSourceCode: false,
-            isChromeOSOnly: false,
-            orientation: "portrait",
-            serviceAccountJsonFile: null,
-            shareTarget: null,
-            splashScreenFadeOutDuration: 300,
-            signingMode: "new",
-            signing: {
-              file: null,
-              alias: "tre-key",
-              fullName: "Tre-meji",
-              organization: "Tre by Treasure",
-              organizationalUnit: "Mobile",
-              countryCode: "US",
-              keyPassword: "",
-              storePassword: "",
-            },
-            webManifestUrl: new URL("/manifest.webmanifest", pwaUrl).toString(),
-            fallbackType: "customtabs",
-            enableNotifications: false,
-            enableSiteSettingsShortcut: true,
-            features: {
-              locationDelegation: { enabled: false },
-              playBilling: { enabled: false },
-            },
-          };
-
-          async function buildApk() {
-            const response = await fetch(
-              "https://pwabuilder-cloudapk.azurewebsites.net/generateAppPackage",
-              {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(apkRequest),
-              },
-            );
-            if (!response.ok) {
-              const details = (await response.text()).slice(0, 500);
-              throw new Error(`PWABuilder failed (${response.status}): ${details}`);
-            }
-
-            const archive = Buffer.from(await response.arrayBuffer());
-            if (archive.length < 1000) {
-              throw new Error("PWABuilder returned an unexpectedly small package.");
-            }
-
-            fs.writeFileSync(path.join(process.env.RUNNER_TEMP, "tre-apk-package.zip"), archive);
-          }
-
-          buildApk().catch((error) => {
-            console.error(error);
-            process.exitCode = 1;
-          });
-          NODE
-
-      - name: Extract APK
-        run: |
-          apk_archive="$RUNNER_TEMP/tre-apk-package.zip"
-          apk_entry="$(unzip -Z1 "$apk_archive" | grep -iE '\.apk$' | head -n 1 || true)"
-          if [ -z "$apk_entry" ]; then
-            echo "PWABuilder archive did not contain an APK."
+          version="$RELEASE_VERSION"
+          if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
+            version="${version#v}"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release version must be numeric, got: $RELEASE_VERSION"
             exit 1
           fi
-          unzip -p "$apk_archive" "$apk_entry" > Tre-meji.apk
-          test -s Tre-meji.apk
+          APP_VERSION="$version" node -e '
+            const fs = require("node:fs");
+            const manifest = JSON.parse(fs.readFileSync("twa-manifest.json", "utf8"));
+            manifest.appVersion = process.env.APP_VERSION;
+            manifest.appVersionCode = Number(process.env.GITHUB_RUN_NUMBER);
+            fs.writeFileSync("twa-manifest.json", `${JSON.stringify(manifest, null, 2)}\n`);
+          '
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          key_password="$(openssl rand -hex 24)"
+          echo "BUBBLEWRAP_KEYSTORE_PASSWORD=$key_password" >> "$GITHUB_ENV"
+          echo "BUBBLEWRAP_KEY_PASSWORD=$key_password" >> "$GITHUB_ENV"
+          keytool -genkeypair \
+            -keystore android.keystore \
+            -alias android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass "$key_password" \
+            -keypass "$key_password" \
+            -dname "CN=Tre-meji, OU=Mobile, O=Tre, L=Istanbul, S=Istanbul, C=TR"
+
+      - name: Generate Android project
+        working-directory: android
+        run: bubblewrap update --skipVersionUpgrade --manifest=twa-manifest.json
+
+      - name: Build signed APK on the runner
+        working-directory: android
+        run: bubblewrap build --skipPwaValidation --manifest=twa-manifest.json
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: Tre-meji.apk
+          path: android/app-release-signed.apk
           if-no-files-found: error
 
   publish-apk:
@@ -169,10 +152,14 @@ jobs:
           name: android-apk
           path: release-assets
 
+      - name: Rename APK asset
+        run: mv release-assets/app-release-signed.apk release-assets/Tre-meji.apk
+
       - name: Publish APK asset
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ env.RELEASE_TAG }}
           files: release-assets/Tre-meji.apk
           overwrite_files: true
           fail_on_unmatched_files: true
