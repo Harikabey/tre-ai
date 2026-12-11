@@ -1,4 +1,5 @@
 import electron from 'electron';
+import { autoUpdater } from 'electron-updater';
 import { exec } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +7,25 @@ import { fileURLToPath } from 'node:url';
 const { app, BrowserWindow, desktopCapturer, ipcMain, Notification, screen } = electron;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+const showUpdateNotification = (body) => {
+  if (!Notification.isSupported()) return;
+
+  new Notification({ title: 'Tre-meji', body }).show();
+};
+
+autoUpdater.on('update-available', () => {
+  showUpdateNotification('Yeni sürüm mevcut, indiriliyor...');
+});
+
+autoUpdater.on('update-downloaded', () => {
+  showUpdateNotification('Güncelleme hazır, yeniden başlatılıyor...');
+  autoUpdater.quitAndInstall();
+});
+
+autoUpdater.on('error', (error) => {
+  console.error('Electron güncellemesi kontrol edilemedi:', error);
+});
 
 const forbiddenCommandPatterns = [
   /\brm(?:\.exe)?\s+(?=[^\n]*(?:-[^\s]*r[^\s]*f|-[^\s]*f[^\s]*r|--recursive))[^\n]*\s\/(?:\s|\*|$)/i,
@@ -198,6 +218,12 @@ ipcMain.handle('check-for-updates', async () => {
 
 app.whenReady().then(() => {
   createWindow();
+
+  if (app.isPackaged) {
+    void autoUpdater.checkForUpdatesAndNotify().catch((error) => {
+      console.error('Electron güncellemesi kontrol edilemedi:', error);
+    });
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

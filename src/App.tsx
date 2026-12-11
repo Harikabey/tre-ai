@@ -56,12 +56,81 @@ const ReminderNotificationRunner = () => {
   return null;
 };
 
+const parseVersion = (version: string) => {
+  if (!/^v?\d+(?:\.\d+){1,3}$/.test(version)) return null;
+  return version.replace(/^v/, "").split(".").map(Number);
+};
+
+const isNewerVersion = (latest: string, current: string) => {
+  const latestParts = parseVersion(latest);
+  const currentParts = parseVersion(current);
+  if (!latestParts || !currentParts) return false;
+
+  for (let index = 0; index < Math.max(latestParts.length, currentParts.length); index += 1) {
+    const latestPart = latestParts[index] ?? 0;
+    const currentPart = currentParts[index] ?? 0;
+    if (latestPart !== currentPart) return latestPart > currentPart;
+  }
+  return false;
+};
+
+const MobileUpdateChecker = () => {
+  useEffect(() => {
+    if (!/Android/i.test(navigator.userAgent) || "electronAPI" in window) return;
+
+    const checkForMobileUpdate = async () => {
+      try {
+        const response = await fetch("/version.json", {
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+        if (!response.ok) {
+          throw new Error(`Güncelleme bilgisi alınamadı (${response.status}).`);
+        }
+
+        const update: unknown = await response.json();
+        if (
+          !update
+          || typeof update !== "object"
+          || !("version" in update)
+          || typeof update.version !== "string"
+          || !("downloadUrl" in update)
+          || typeof update.downloadUrl !== "string"
+        ) {
+          throw new Error("Güncelleme bilgisi geçersiz.");
+        }
+
+        if (!parseVersion(update.version)) {
+          throw new Error("Güncelleme sürüm numarası geçersiz.");
+        }
+
+        const downloadUrl = new URL(update.downloadUrl);
+        if (downloadUrl.protocol !== "https:") {
+          throw new Error("Güncelleme indirme adresi güvenli değil.");
+        }
+
+        if (isNewerVersion(update.version, __APP_VERSION__)) {
+          const shouldDownload = window.confirm("Yeni sürüm mevcut, indirmek ister misiniz?");
+          if (shouldDownload) window.location.assign(downloadUrl.toString());
+        }
+      } catch (error) {
+        console.error("Mobil güncelleme kontrolü başarısız:", error);
+      }
+    };
+
+    void checkForMobileUpdate();
+  }, []);
+
+  return null;
+};
+
 const App = () => (
   <LanguageProvider>
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
         <Sonner />
+        <MobileUpdateChecker />
         <ScreenAnalysisTrigger />
         <LocalSchedulerRunner />
         <NotificationReplyListener />

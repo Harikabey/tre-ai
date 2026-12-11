@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 
+declare const __APP_VERSION__: string;
+
 declare global {
   interface ImportMetaEnv {
     readonly VITE_TREOS_BRIDGE_EXE_AVAILABLE?: string;

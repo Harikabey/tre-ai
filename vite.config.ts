@@ -4,6 +4,10 @@ import { createReadStream, readFileSync } from "node:fs";
 import path from "path";
 import type { Plugin } from "vite";
 
+const { version: appVersion } = JSON.parse(
+  readFileSync(path.resolve(__dirname, "package.json"), "utf8"),
+) as { version: string };
+
 const z3RuntimePlugin = (): Plugin => ({
   name: "tre-z3-runtime",
   configureServer(server) {
@@ -80,6 +84,9 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [react(), z3RuntimePlugin(), rigoutBridgeDownloadPlugin()],
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
