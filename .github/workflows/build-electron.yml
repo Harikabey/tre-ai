@@ -92,6 +92,11 @@ jobs:
       - name: Install Bubblewrap
         run: npm install --global @bubblewrap/cli@1.28.1
 
+      - name: Prepare Android SDK for Bubblewrap
+        run: |
+          ln -s "$ANDROID_HOME/cmdline-tools/latest/bin" "$ANDROID_HOME/bin"
+          test -x "$ANDROID_HOME/bin/sdkmanager"
+
       - name: Configure Bubblewrap
         run: |
           node -e '
@@ -131,6 +136,7 @@ jobs:
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
           echo "value=$version" >> "$GITHUB_OUTPUT"
           key_password="$(openssl rand -hex 24)"
+          echo "::add-mask::$key_password"
           echo "BUBBLEWRAP_KEYSTORE_PASSWORD=$key_password" >> "$GITHUB_ENV"
           echo "BUBBLEWRAP_KEY_PASSWORD=$key_password" >> "$GITHUB_ENV"
           keytool -genkeypair \
