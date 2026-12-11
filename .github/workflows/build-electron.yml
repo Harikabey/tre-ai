@@ -93,7 +93,21 @@ jobs:
         run: npm install --global @bubblewrap/cli@1.28.1
 
       - name: Configure Bubblewrap
-        run: bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="$ANDROID_HOME"
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const os = require("node:os");
+            const path = require("node:path");
+            const configDirectory = path.join(os.homedir(), ".bubblewrap");
+            fs.mkdirSync(configDirectory, { recursive: true });
+            fs.writeFileSync(
+              path.join(configDirectory, "config.json"),
+              JSON.stringify({
+                jdkPath: process.env.JAVA_HOME,
+                androidSdkPath: process.env.ANDROID_HOME,
+              }),
+            );
+          '
 
       - name: Set version and create a release signing key
         id: version
