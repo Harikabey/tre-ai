@@ -1,4 +1,4 @@
-name: Build and release Electron app
+name: Build and release desktop and Android apps
 
 on:
   push:
@@ -40,3 +40,139 @@ jobs:
         run: npm run build && npx electron-builder --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Generate APK with PWABuilder
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const version = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+          if (!/^\d+(?:\.\d+){1,3}$/.test(version)) {
+            throw new Error(`Tag must contain a numeric app version, got: ${process.env.GITHUB_REF_NAME}`);
+          }
+
+          const pwaUrl = new URL("https://tre-ai-app.vercel.app/");
+          const apkRequest = {
+            packageId: "com.harikabey.tremeji",
+            pwaUrl: pwaUrl.toString(),
+            analysisId: null,
+            name: "Tre-meji",
+            launcherName: "Tre",
+            appVersion: version,
+            appVersionCode: Number(process.env.GITHUB_RUN_NUMBER),
+            display: "standalone",
+            host: pwaUrl.origin,
+            themeColor: "#0a0e14",
+            themeColorDark: "#0a0e14",
+            navigationColor: "#0a0e14",
+            navigationColorDark: "#0a0e14",
+            navigationDividerColor: "#0a0e14",
+            navigationDividerColorDark: "#0a0e14",
+            backgroundColor: "#0a0e14",
+            startUrl: "/",
+            iconUrl: new URL("/icon-512.png", pwaUrl).toString(),
+            maskableIconUrl: new URL("/icon-512.png", pwaUrl).toString(),
+            monochromeIconUrl: new URL("/icon-512.png", pwaUrl).toString(),
+            shortcuts: [],
+            additionalTrustedOrigins: [],
+            includeSourceCode: false,
+            isChromeOSOnly: false,
+            orientation: "portrait",
+            serviceAccountJsonFile: null,
+            shareTarget: null,
+            splashScreenFadeOutDuration: 300,
+            signingMode: "new",
+            signing: {
+              file: null,
+              alias: "tre-key",
+              fullName: "Tre-meji",
+              organization: "Tre by Treasure",
+              organizationalUnit: "Mobile",
+              countryCode: "US",
+              keyPassword: "",
+              storePassword: "",
+            },
+            webManifestUrl: new URL("/manifest.webmanifest", pwaUrl).toString(),
+            fallbackType: "customtabs",
+            enableNotifications: false,
+            enableSiteSettingsShortcut: true,
+            features: {
+              locationDelegation: { enabled: false },
+              playBilling: { enabled: false },
+            },
+          };
+
+          async function buildApk() {
+            const response = await fetch(
+              "https://pwabuilder-cloudapk.azurewebsites.net/generateAppPackage",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(apkRequest),
+              },
+            );
+            if (!response.ok) {
+              const details = (await response.text()).slice(0, 500);
+              throw new Error(`PWABuilder failed (${response.status}): ${details}`);
+            }
+
+            const archive = Buffer.from(await response.arrayBuffer());
+            if (archive.length < 1000) {
+              throw new Error("PWABuilder returned an unexpectedly small package.");
+            }
+
+            fs.writeFileSync(path.join(process.env.RUNNER_TEMP, "tre-apk-package.zip"), archive);
+          }
+
+          buildApk().catch((error) => {
+            console.error(error);
+            process.exitCode = 1;
+          });
+          NODE
+
+      - name: Extract APK
+        run: |
+          apk_archive="$RUNNER_TEMP/tre-apk-package.zip"
+          apk_entry="$(unzip -Z1 "$apk_archive" | grep -iE '\.apk$' | head -n 1 || true)"
+          if [ -z "$apk_entry" ]; then
+            echo "PWABuilder archive did not contain an APK."
+            exit 1
+          fi
+          unzip -p "$apk_archive" "$apk_entry" > Tre-meji.apk
+          test -s Tre-meji.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: Tre-meji.apk
+          if-no-files-found: error
+
+  publish-apk:
+    name: Add APK to GitHub Release
+    needs: [build, build-apk]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: release-assets
+
+      - name: Publish APK asset
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          files: release-assets/Tre-meji.apk
+          overwrite_files: true
+          fail_on_unmatched_files: true
