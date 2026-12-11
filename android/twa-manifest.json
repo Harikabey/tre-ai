@@ -1,7 +1,7 @@
 {
-  "packageId": "com.harikabey.tremeji",
+  "packageId": "com.harikabey.tre",
   "host": "tre-ai-app.vercel.app",
-  "name": "Tre-meji",
+  "name": "Tre",
   "launcherName": "Tre",
   "display": "standalone",
   "displayOverride": [],

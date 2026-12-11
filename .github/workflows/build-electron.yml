@@ -124,7 +124,7 @@ jobs:
             -validity 10000 \
             -storepass "$key_password" \
             -keypass "$key_password" \
-            -dname "CN=Tre-meji, OU=Mobile, O=Tre, L=Istanbul, S=Istanbul, C=TR"
+            -dname "CN=Tre, OU=Mobile, O=Tre, L=Istanbul, S=Istanbul, C=TR"
 
       - name: Generate Android project
         working-directory: android
@@ -153,13 +153,13 @@ jobs:
           path: release-assets
 
       - name: Rename APK asset
-        run: mv release-assets/app-release-signed.apk release-assets/Tre-meji.apk
+        run: mv release-assets/app-release-signed.apk release-assets/Tre.apk
 
       - name: Publish APK asset
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ env.RELEASE_TAG }}
-          files: release-assets/Tre-meji.apk
+          files: release-assets/Tre.apk
           overwrite_files: true
           fail_on_unmatched_files: true

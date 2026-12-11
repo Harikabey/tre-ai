@@ -103,29 +103,16 @@ const Settings = () => {
   const [importing, setImporting] = useState(false);
   const [cooldownMs, setCooldownMs] = useState<number>(() => getCooldownRemainingMs());
 
-  const getDesktopDownload = () => {
+  const getDesktopAssetExtension = () => {
     const userAgent = navigator.userAgent.toLowerCase();
-    if (/mac|darwin/.test(userAgent)) {
-      return {
-        asset: 'Tre.dmg',
-        url: 'https://github.com/Harikabey/tre-ai/releases/latest/download/Tre.dmg',
-      };
-    }
-    if (/linux/.test(userAgent)) {
-      return {
-        asset: 'Tre.AppImage',
-        url: 'https://github.com/Harikabey/tre-ai/releases/latest/download/Tre.AppImage',
-      };
-    }
-    return {
-      asset: 'Tre-Setup.exe',
-      url: 'https://github.com/Harikabey/tre-ai/releases/latest/download/Tre-Setup.exe',
-    };
+    if (/mac|darwin/.test(userAgent)) return '.dmg';
+    if (/linux/.test(userAgent)) return '.AppImage';
+    return '.exe';
   };
 
   const handleDesktopDownload = async () => {
     try {
-      const { asset, url } = getDesktopDownload();
+      const extension = getDesktopAssetExtension();
       const response = await fetch('https://api.github.com/repos/Harikabey/tre-ai/releases/latest', {
         headers: { Accept: 'application/vnd.github+json' },
       });
@@ -138,13 +125,18 @@ const Settings = () => {
         throw new Error(`Release kontrolü başarısız (${response.status}).`);
       }
 
-      const release = await response.json() as { assets?: Array<{ name: string }> };
-      if (!release.assets?.some((releaseAsset) => releaseAsset.name === asset)) {
+      const release = await response.json() as {
+        assets?: Array<{ name: string; browser_download_url: string }>;
+      };
+      const installer = release.assets?.find((asset) =>
+        asset.name.startsWith('Tre-') && asset.name.endsWith(extension),
+      );
+      if (!installer) {
         toast.info(t('Bu platform için masaüstü uygulaması henüz yayınlanmadı. Yapım aşamasında.'));
         return;
       }
 
-      window.location.assign(url);
+      window.location.assign(installer.browser_download_url);
     } catch (error) {
       console.error('Masaüstü uygulaması indirilemedi:', error);
       toast.error(t('İndirme başlatılamadı.'));

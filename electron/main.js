@@ -11,7 +11,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const showUpdateNotification = (body) => {
   if (!Notification.isSupported()) return;
 
-  new Notification({ title: 'Tre-meji', body }).show();
+  new Notification({ title: 'Tre', body }).show();
 };
 
 autoUpdater.on('update-available', () => {
@@ -60,20 +60,11 @@ const isNewerVersion = (latest, current) => {
 };
 
 const createWindow = () => {
-  const display = screen.getPrimaryDisplay();
-  const { width, height } = display.workAreaSize;
-  const windowWidth = 350;
-  const windowHeight = 500;
   const mainWindow = new BrowserWindow({
-    width: windowWidth,
-    height: windowHeight,
-    x: Math.max(0, width - windowWidth),
-    y: Math.max(0, height - windowHeight),
-    transparent: true,
-    frame: false,
-    alwaysOnTop: true,
-    resizable: false,
-    skipTaskbar: true,
+    width: 1280,
+    height: 850,
+    minWidth: 960,
+    minHeight: 640,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -82,9 +73,9 @@ const createWindow = () => {
   });
 
   if (!app.isPackaged) {
-    void mainWindow.loadURL('http://localhost:5173/mascot.html');
+    void mainWindow.loadURL('http://localhost:5173');
   } else {
-    void mainWindow.loadFile(path.join(app.getAppPath(), 'dist', 'mascot.html'));
+    void mainWindow.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'));
   }
 };
 
@@ -116,7 +107,7 @@ ipcMain.handle('show-notification', async (_event, payload) => {
   if (!Notification.isSupported) return false;
 
   const notification = new Notification({
-    title: typeof payload?.title === 'string' ? payload.title : 'Tre-meji',
+    title: typeof payload?.title === 'string' ? payload.title : 'Tre',
     body: typeof payload?.body === 'string' ? payload.body : '25 dakikalık Pomodoro tamamlandı.',
   });
   notification.show();

@@ -1,5 +1,5 @@
 {
-  "name": "vite_react_shadcn_ts",
+  "name": "tre-ai",
   "private": true,
   "version": "1.0.0",
   "main": "electron/main.js",
@@ -113,8 +113,8 @@
     "dompurify": "^3.4.17"
   },
   "build": {
-    "appId": "com.harikabey.tremeji",
-    "productName": "Tre-meji",
+    "appId": "com.harikabey.tre",
+    "productName": "Tre",
     "asar": true,
     "publish": {
       "provider": "github",
@@ -131,19 +131,19 @@
       "target": [
         "nsis"
       ],
-      "artifactName": "Tre-meji-Setup.exe"
+      "artifactName": "Tre-${version}.${ext}"
     },
     "mac": {
       "target": [
         "dmg"
       ],
-      "artifactName": "Tre-meji.dmg"
+      "artifactName": "Tre-${version}.${ext}"
     },
     "linux": {
       "target": [
         "AppImage"
       ],
-      "artifactName": "Tre-meji.AppImage"
+      "artifactName": "Tre-${version}.${ext}"
     }
   }
 }
