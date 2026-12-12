@@ -14,6 +14,7 @@ on:
 env:
   RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
   RELEASE_TAG: ${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
+  ONNXRUNTIME_NODE_INSTALL: skip
 
 permissions:
   contents: write
@@ -53,8 +54,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser -Confirm:$false | Out-Null
-          Install-Module -Name TrustedSigning -Repository PSGallery -Scope CurrentUser -Force -AllowClobber -Confirm:$false -ErrorAction Stop | Out-Null
+          Install-PSResource -Name TrustedSigning -Repository PSGallery -Scope CurrentUser -TrustRepository -Quiet | Out-Null
           Import-Module TrustedSigning -Force -ErrorAction Stop
 
       - name: Set application version from tag
@@ -110,6 +110,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install Android SDK packages
         run: sdkmanager "platform-tools" "platforms;android-37" "build-tools;36.0.0"
