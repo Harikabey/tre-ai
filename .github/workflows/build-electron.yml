@@ -19,9 +19,23 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build Tre Windows installer
-    runs-on: windows-latest
+  build-desktop:
+    name: Build (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runner: windows-latest
+            target: win
+          - platform: macos
+            runner: macos-latest
+            target: mac
+          - platform: linux
+            runner: ubuntu-latest
+            target: linux
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -29,11 +43,19 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Install TrustedSigning PowerShell module
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser -Confirm:$false | Out-Null
+          Install-Module -Name TrustedSigning -Repository PSGallery -Scope CurrentUser -Force -AllowClobber -Confirm:$false -ErrorAction Stop | Out-Null
+          Import-Module TrustedSigning -Force -ErrorAction Stop
 
       - name: Set application version from tag
         id: version
@@ -50,22 +72,23 @@ jobs:
           npm version "$version" --no-git-tag-version --allow-same-version
           echo "value=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Build Tre installer and updater metadata
-        run: npm run build && npx electron-builder --win nsis --publish never
+      - name: Build desktop app
+        shell: bash
+        run: npm run build && npx electron-builder --${{ matrix.target }} --publish never
 
-      - name: Upload Windows installer
+      - name: Upload desktop artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: windows-installer
+          name: release-${{ matrix.platform }}
           path: |
-            dist/Tre-${{ steps.version.outputs.value }}.exe
-            dist/Tre-${{ steps.version.outputs.value }}.exe.blockmap
+            dist/Tre-${{ steps.version.outputs.value }}.*
             dist/latest.yml
           if-no-files-found: error
 
   build-apk:
-    name: Build Android APK
+    name: Build (android APK)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -73,50 +96,30 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '21'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
 
       - name: Install Android SDK packages
-        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+        run: sdkmanager "platform-tools" "platforms;android-37" "build-tools;36.0.0"
 
-      - name: Install Bubblewrap
-        run: npm install --global @bubblewrap/cli@1.28.1
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare Android SDK for Bubblewrap
-        run: |
-          ln -s "$ANDROID_HOME/cmdline-tools/latest/bin" "$ANDROID_HOME/bin"
-          test -x "$ANDROID_HOME/bin/sdkmanager"
-
-      - name: Configure Bubblewrap
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            const os = require("node:os");
-            const path = require("node:path");
-            const configDirectory = path.join(os.homedir(), ".bubblewrap");
-            fs.mkdirSync(configDirectory, { recursive: true });
-            fs.writeFileSync(
-              path.join(configDirectory, "config.json"),
-              JSON.stringify({
-                jdkPath: process.env.JAVA_HOME,
-                androidSdkPath: process.env.ANDROID_HOME,
-              }),
-            );
-          '
-
-      - name: Set version and create a release signing key
+      - name: Set application version from tag
         id: version
-        working-directory: android
+        shell: bash
         run: |
           version="$RELEASE_VERSION"
           if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
@@ -126,66 +129,55 @@ jobs:
             echo "Release version must be numeric, got: $RELEASE_VERSION"
             exit 1
           fi
-          APP_VERSION="$version" node -e '
-            const fs = require("node:fs");
-            const manifest = JSON.parse(fs.readFileSync("twa-manifest.json", "utf8"));
-            manifest.appVersion = process.env.APP_VERSION;
-            manifest.appVersionCode = Number(process.env.GITHUB_RUN_NUMBER);
-            fs.writeFileSync("twa-manifest.json", `${JSON.stringify(manifest, null, 2)}\n`);
-          '
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
           echo "value=$version" >> "$GITHUB_OUTPUT"
-          key_password="$(openssl rand -hex 24)"
-          echo "::add-mask::$key_password"
-          echo "BUBBLEWRAP_KEYSTORE_PASSWORD=$key_password" >> "$GITHUB_ENV"
-          echo "BUBBLEWRAP_KEY_PASSWORD=$key_password" >> "$GITHUB_ENV"
-          keytool -genkeypair \
-            -keystore android.keystore \
-            -alias android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass "$key_password" \
-            -keypass "$key_password" \
-            -dname "CN=Tre, OU=Mobile, O=Tre, L=Istanbul, S=Istanbul, C=TR"
 
-      - name: Generate Android project
+      - name: Build web assets and sync Capacitor
+        run: npm run build && npx cap sync android
+
+      - name: Set Android app version
         working-directory: android
-        run: bubblewrap update --skipVersionUpgrade --manifest=twa-manifest.json
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = "app/build.gradle";
+            const gradle = fs.readFileSync(path, "utf8");
+            const versionCodePattern = /versionCode\s+\d+/;
+            const versionNamePattern = /versionName\s+["\x27][^"\x27]+["\x27]/;
+            if (!versionCodePattern.test(gradle) || !versionNamePattern.test(gradle)) {
+              throw new Error("Could not find Android version fields");
+            }
+            const withVersionCode = gradle.replace(versionCodePattern, `versionCode ${process.env.APP_VERSION_CODE}`);
+            const withVersionName = withVersionCode.replace(versionNamePattern, `versionName "${process.env.APP_VERSION}"`);
+            fs.writeFileSync(path, withVersionName);
+          '
 
-      - name: Build signed APK on the runner
+      - name: Build debug APK
         working-directory: android
-        run: bubblewrap build --skipPwaValidation --manifest=twa-manifest.json
+        run: ./gradlew assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: android-apk
-          path: android/app-release-signed.apk
+          name: release-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
   publish-release:
-    name: Publish Tre EXE and APK
-    needs: [build, build-apk]
+    name: Publish Tre desktop installers and APK
+    needs: [build-desktop, build-apk]
     runs-on: ubuntu-latest
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Download Windows installer and updater metadata
+      - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: windows-installer
+          pattern: release-*
           path: release-assets
-
-      - name: Download Android APK
-        uses: actions/download-artifact@v4
-        with:
-          name: android-apk
-          path: release-assets
+          merge-multiple: true
 
       - name: Rename APK asset
-        run: mv release-assets/app-release-signed.apk release-assets/Tre.apk
+        run: mv release-assets/app-debug.apk release-assets/Tre.apk
 
       - name: Publish release assets
         env:
@@ -198,6 +190,8 @@ jobs:
             "release-assets/Tre-${version}.exe" \
             "release-assets/Tre-${version}.exe.blockmap" \
             release-assets/latest.yml \
+            "release-assets/Tre-${version}.dmg" \
+            "release-assets/Tre-${version}.AppImage" \
             release-assets/Tre.apk \
             --title "Tre ${version}" \
             --generate-notes \
