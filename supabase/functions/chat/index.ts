@@ -315,23 +315,34 @@ serve(async (req) => {
     if (rawTreGozImageUrl) {
       try {
         if (rawTreGozImageUrl.startsWith("data:image/")) {
-          if (rawTreGozImageUrl.length > 1_500_000) throw new Error("Image too large");
+          if (
+            rawTreGozImageUrl.length > 1_500_000 ||
+            !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/i.test(rawTreGozImageUrl)
+          ) {
+            return new Response(JSON.stringify({ error: "Görsel formatı desteklenmiyor" }), {
+              status: 400,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
           treGozImageUrl = rawTreGozImageUrl;
         } else {
-        const imageUrl = new URL(rawTreGozImageUrl);
-        const storageOrigin = new URL(supabaseUrl).origin;
-        if (
-          imageUrl.protocol !== "https:" ||
-          imageUrl.origin !== storageOrigin ||
-          !imageUrl.pathname.startsWith("/storage/v1/object/sign/chat-attachments/") ||
-          !imageUrl.searchParams.has("token")
-        ) {
-          throw new Error("Invalid signed image URL");
-        }
-        treGozImageUrl = imageUrl.toString();
+          const imageUrl = new URL(rawTreGozImageUrl);
+          const storageOrigin = new URL(supabaseUrl).origin;
+          if (
+            imageUrl.protocol !== "https:" ||
+            imageUrl.origin !== storageOrigin ||
+            !imageUrl.pathname.startsWith("/storage/v1/object/sign/chat-attachments/") ||
+            !imageUrl.searchParams.has("token")
+          ) {
+            throw new Error("Invalid signed image URL");
+          }
+          treGozImageUrl = imageUrl.toString();
         }
       } catch {
-        return streamErrorMessage("Görsel analiz edilemedi", corsHeaders);
+        return new Response(JSON.stringify({ error: "Görsel formatı desteklenmiyor" }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
       }
     }
     isVisionRequest = treGozMode && Boolean(treGozImageUrl);
@@ -734,6 +745,12 @@ ${parts.join("\n")}`;
       }
       console.error("AI gateway error:", response.status, errorText.slice(0, 300));
       if (isVisionRequest) {
+        if (response.status === 400) {
+          return new Response(JSON.stringify({ error: "Görsel formatı desteklenmiyor" }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
         return streamErrorMessage("Görsel analiz edilemedi", corsHeaders);
       }
       if (response.status === 429) {

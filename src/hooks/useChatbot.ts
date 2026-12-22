@@ -9,7 +9,7 @@ import { useStats } from './useStats';
 import { useCustomPersonality } from './useCustomPersonality';
 import { useNotifications } from './useNotifications';
 import { readModelSelection } from './useModelSelection';
-import { requestChatCompletion } from '@/lib/chatRequest';
+import { getTreGozRequestErrorMessage, requestChatCompletion } from '@/lib/chatRequest';
 import { useLocalModel } from './useLocalModel';
 import { detectWebGPU } from './useWebGPU';
 import { addReminder, formatReminderTime } from '@/lib/reminders';
@@ -616,6 +616,9 @@ export const useChatbot = () => {
 
     if (!resp.ok) {
       const errorData: unknown = await resp.json().catch(() => null);
+      const treGozErrorMessage = treGozMode
+        ? getTreGozRequestErrorMessage(resp.status)
+        : null;
       if (
         modelSelection.provider === 'byok' &&
         typeof errorData === 'object' &&
@@ -626,6 +629,7 @@ export const useChatbot = () => {
         toast.error('Anahtar geçersiz');
         throw new Error('Anahtar geçersiz');
       }
+      if (treGozErrorMessage) throw new Error(treGozErrorMessage);
       const errorMessage =
         typeof errorData === 'object' &&
         errorData !== null &&
@@ -1174,8 +1178,13 @@ export const useChatbot = () => {
           await saveMessage(activeConversationId, 'assistant', assistantContent);
         } catch (error) {
           console.error('Tre-Göz image analysis failed:', error);
-          const errorContent = 'Görsel analiz edilemedi';
+          const errorContent = error instanceof Error &&
+            (error.message === getTreGozRequestErrorMessage(401) ||
+              error.message === getTreGozRequestErrorMessage(400))
+            ? error.message
+            : 'Görsel analiz edilemedi';
           updateLastBotMessage(errorContent);
+          if (errorContent !== 'Görsel analiz edilemedi') toast.error(errorContent);
           await saveMessage(activeConversationId, 'assistant', errorContent);
         }
       } else if (trimmedInput.toLocaleLowerCase('tr-TR') === '#tre') {

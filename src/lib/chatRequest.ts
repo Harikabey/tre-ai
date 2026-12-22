@@ -1,4 +1,5 @@
 import type { ModelSelection } from '@/hooks/useModelSelection';
+import { supabase } from '@/integrations/supabase/client';
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`;
 const PROVIDER_URLS = {
@@ -6,6 +7,7 @@ const PROVIDER_URLS = {
   openrouter: 'https://openrouter.ai/api/v1/chat/completions',
 } as const;
 const MAX_PAYLOAD_LENGTH = 1024 * 1024 - 1;
+const JPEG_DATA_URL_PATTERN = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/i;
 const TREOS_JSON_SYSTEM_PROMPT = 'Sen bir JSON üretim motorusun. Kullanıcının verdiği görevi analiz et ve SADECE şu formatta bir JSON nesnesi döndür: {"nodes": [{"id": "1", "label": "Adım", "tool": "simulate_action", "arguments": {}}], "edges": []}. JSON dışında HİÇBİR ŞEY (açıklama, selamlama, markdown işareti) yazma.';
 
 type ChatContentPart =
@@ -156,6 +158,12 @@ interface ChatRequestOptions {
   headers: HeadersInit;
 }
 
+export function getTreGozRequestErrorMessage(status: number): string | null {
+  if (status === 401) return 'Oturum süren dolmuş olabilir, lütfen tekrar giriş yap';
+  if (status === 400) return 'Görsel formatı desteklenmiyor';
+  return null;
+}
+
 export async function requestChatCompletion({
   modelSelection,
   body,
@@ -166,10 +174,15 @@ export async function requestChatCompletion({
     ? body.treGozImageUrl.trim()
     : undefined;
   if (treGozImageUrl) {
+    const isJpegDataUrl = JPEG_DATA_URL_PATTERN.test(treGozImageUrl);
+    let isHttpsUrl = false;
     try {
-      if (new URL(treGozImageUrl).protocol !== 'https:') throw new Error('Invalid image URL');
+      isHttpsUrl = new URL(treGozImageUrl).protocol === 'https:';
     } catch {
-      return new Response(JSON.stringify({ error: 'Görsel analiz edilemedi' }), {
+      // Data URLs are validated separately from HTTPS URLs.
+    }
+    if (!isJpegDataUrl && !isHttpsUrl) {
+      return new Response(JSON.stringify({ error: 'Görsel formatı desteklenmiyor' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -271,9 +284,17 @@ export async function requestChatCompletion({
 
   const supabaseHeaders = new Headers(headers);
   supabaseHeaders.set('apikey', apiKey);
-  if (!supabaseHeaders.get('Authorization')?.startsWith('Bearer ')) {
-    throw new Error('A valid Supabase user session is required');
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  if (!session?.access_token) {
+    return new Response(JSON.stringify({
+      error: getTreGozRequestErrorMessage(401),
+    }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }
+  supabaseHeaders.set('Authorization', `Bearer ${session.access_token}`);
 
   const sanitizedBody = sanitizePayloadValue(body) as Record<string, unknown>;
   const messages = getTextMessages(body.messages);

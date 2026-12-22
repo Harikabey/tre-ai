@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
 import { readModelSelection } from '@/hooks/useModelSelection';
-import { requestChatCompletion } from '@/lib/chatRequest';
+import { getTreGozRequestErrorMessage, requestChatCompletion } from '@/lib/chatRequest';
 
 interface LiveCameraViewProps {
   isOpen: boolean;
@@ -131,7 +131,11 @@ export const LiveCameraView = ({ isOpen, onClose, onAnalysisComplete, treGozMode
         },
       });
 
-      if (!response.ok) return null;
+      if (!response.ok) {
+        throw new Error(
+          getTreGozRequestErrorMessage(response.status) ?? `Görsel analizi başarısız (HTTP ${response.status})`,
+        );
+      }
       if (!response.body) return null;
 
       const reader = response.body.getReader();
@@ -173,7 +177,7 @@ export const LiveCameraView = ({ isOpen, onClose, onAnalysisComplete, treGozMode
       return analysis.trim() || null;
     } catch (error) {
       console.error('Tre-Göz camera analysis failed:', error);
-      return null;
+      throw error;
     }
   }, [captureFrame]);
 
@@ -238,7 +242,19 @@ export const LiveCameraView = ({ isOpen, onClose, onAnalysisComplete, treGozMode
       onAnalysisComplete(analysis, dataUrl);
     } catch (err) {
       console.error('Analysis error:', err);
-      toast.error('Görüntü analizi başarısız');
+      const requestError = err instanceof Error
+        ? err.message
+        : '';
+      const treGozError = [getTreGozRequestErrorMessage(401), getTreGozRequestErrorMessage(400)]
+        .includes(requestError)
+        ? requestError
+        : null;
+      if (treGozMode && treGozError) {
+        setCurrentAnalysis(treGozError);
+        toast.error(treGozError);
+      } else {
+        toast.error('Görüntü analizi başarısız');
+      }
     } finally {
       setIsAnalyzing(false);
     }
