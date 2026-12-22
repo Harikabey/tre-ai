@@ -5,6 +5,7 @@ import {
   Activity,
   ArrowLeft,
   Brush,
+  Camera,
   Check,
   Cpu,
   Database,
@@ -56,6 +57,7 @@ const pluginIcons = {
   graphviz: Puzzle,
   sqlite: Database,
   z3: Cpu,
+  'tre-goz': Camera,
 } satisfies Record<PluginId, typeof Cpu>;
 
 type AgentModuleId = 'treos' | 'trejen' | 'tremeji' | 'simitci' | 'tre-nt' | 'treforge' | 'tre-fik';
@@ -68,6 +70,7 @@ const pluginGradients: Record<PluginId, string> = {
   graphviz: 'from-blue-500/15 via-card to-cyan-500/10',
   sqlite: 'from-amber-500/15 via-card to-orange-500/10',
   z3: 'from-violet-500/15 via-card to-fuchsia-500/10',
+  'tre-goz': 'from-cyan-500/15 via-card to-blue-500/10',
 };
 
 const categories = [
@@ -148,6 +151,7 @@ const Store = () => {
   const compatibilityReasons = useCallback((id: PluginId): string[] => {
     const plugin = STORE_PLUGINS.find((item) => item.id === id);
     if (!plugin || id === 'papaparse') return [];
+    if (plugin.assets.length === 0) return [];
     const reasons: string[] = [];
     if (plugin.wasm && !capabilities.wasm) reasons.push('Tarayıcı WebAssembly’i desteklemiyor.');
     if (!capabilities.cacheApi) reasons.push('Kalıcı önbellek için Cache API desteklenmiyor.');
@@ -412,7 +416,9 @@ const Store = () => {
     const isInstalled = installed.includes(plugin.id);
     const compatibility = compatibilityReasons(plugin.id);
     const busy = busyPlugin === plugin.id;
-    const requirements = plugin.id === 'image'
+    const requirements = plugin.id === 'tre-goz'
+      ? ['📷 Kamera', '📁 Dosya erişimi']
+      : plugin.id === 'image'
       ? ['🖼️ JPEG', '📷 Dosya']
       : plugin.id === 'papaparse'
         ? ['📄 CSV', '⚙️ Tarayıcı']
@@ -464,7 +470,24 @@ const Store = () => {
           </a>
         )}
         <div className="mt-auto flex w-full flex-wrap items-center gap-2">
-          {plugin.id === 'papaparse' ? (
+          {plugin.id === 'tre-goz' ? (
+            isInstalled ? (
+              <Button size="sm" className="w-full whitespace-normal" variant="outline" onClick={() => void handleRemove(plugin.id)} disabled={busy}>
+                {busy ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                Devre dışı bırak
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                className="w-full whitespace-normal"
+                onClick={() => void handleInstall(plugin.id)}
+                disabled={busy || capabilities.checking}
+              >
+                {busy ? <Loader2 className="animate-spin" /> : <Package />}
+                Etkinleştir
+              </Button>
+            )
+          ) : plugin.id === 'papaparse' ? (
             <Button size="sm" className="w-full whitespace-normal" onClick={() => void runPlugin(plugin.id)} disabled={busy}>
               {busy ? <Loader2 className="animate-spin" /> : <Package />}
               {loadedPapaParse ? 'Örneği yeniden çalıştır' : 'Dinamik yükle ve dene'}

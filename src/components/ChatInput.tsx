@@ -2,7 +2,7 @@
 import { useState, KeyboardEvent, useRef, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Send, Sparkles, Plus, Zap, Brain, Image, FileText, X, Loader2, Mic, MicOff, Palette, Camera, Video, Film, ScreenShare } from 'lucide-react';
+import { Send, Sparkles, Plus, Zap, Brain, Image, FileText, X, Loader2, Mic, MicOff, Palette, Camera, Video, Film, ScreenShare, Check } from 'lucide-react';
 import { ThinkingMode } from '@/hooks/useChatbot';
 import { setVoiceMode } from '@/hooks/useChatbot';
 import { supabase } from '@/integrations/supabase/client';
@@ -12,6 +12,7 @@ import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { useHapticFeedback } from '@/hooks/useHapticFeedback';
 import { VoicePulseAnimation } from '@/components/VoicePulseAnimation';
 import { useUserShortcuts } from '@/hooks/useUserShortcuts';
+import { verifyInstalledPlugins } from '@/lib/storePlugins';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,7 +23,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 interface ChatInputProps {
-  onSend: (message: string, fileUrl?: string, generationType?: 'image' | 'gif') => void;
+  onSend: (message: string, fileUrl?: string, generationType?: 'image' | 'gif', treGozMode?: boolean) => void;
   disabled?: boolean;
   pendingQuestion?: string | null;
   thinkingMode: ThinkingMode;
@@ -49,11 +50,26 @@ export const ChatInput = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [showVoiceAnimation, setShowVoiceAnimation] = useState(false);
+  const [treGozAvailable, setTreGozAvailable] = useState(false);
+  const [treGozMode, setTreGozMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const haptic = useHapticFeedback();
   const { getShortcutByTrigger } = useUserShortcuts();
+
+  useEffect(() => {
+    let active = true;
+    void verifyInstalledPlugins()
+      .then((installed) => {
+        if (active) setTreGozAvailable(installed.includes('tre-goz'));
+      })
+      .catch((error: unknown) => {
+        console.error('Installed plugins could not be verified:', error);
+        if (active) toast.error('Kurulu eklentiler doğrulanamadı.');
+      });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const textarea = inputRef.current;
@@ -195,32 +211,34 @@ export const ChatInput = ({
     let fileUrl: string | undefined;
     let documentContent: string | null = null;
     let imageAnalysis: string | null = null;
+    let isImage = false;
     
     if (selectedFile) {
       const url = await uploadFile(selectedFile);
+      const selectedFileIsImage = selectedFile.type.startsWith('image/')
+        || /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(selectedFile.name);
+      if (!url && treGozMode && selectedFileIsImage) {
+        toast.error('Görsel analiz edilemedi');
+        return;
+      }
       if (url) {
         fileUrl = url;
         
         // Check if it's an image file
-        const isImage = selectedFile.type.startsWith('image/') || 
-          selectedFile.name.match(/\.(jpg|jpeg|png|gif|webp|bmp)$/i);
+        isImage = selectedFileIsImage;
         
         // Check if it's a video file
         const isVideo = selectedFile.type.startsWith('video/') ||
           selectedFile.name.match(/\.(mp4|mov|avi|webm|mkv)$/i);
         
-        if (isImage) {
-          // Analyze image with optional user prompt
-          const userPrompt = input.trim() || undefined;
-          imageAnalysis = await analyzeImage(url, userPrompt);
-        } else if (isVideo) {
+        if (!isImage && isVideo) {
           // Extract frame from video and analyze
           toast.info('Video karesi çıkarılıyor...');
           const frameDataUrl = await extractVideoFrame(selectedFile);
           if (frameDataUrl) {
             const userPrompt = input.trim() || 'Bu video karesini analiz et ve gördüklerini detaylı açıkla. Türkçe yanıt ver.';
             imageAnalysis = await analyzeImage(frameDataUrl, userPrompt);
-          } else {
+          } else if (!isImage) {
             toast.error('Video karesi çıkarılamadı');
           }
         } else {
@@ -252,7 +270,7 @@ export const ChatInput = ({
     }
 
     if (messageContent) {
-      onSend(messageContent, fileUrl);
+      onSend(messageContent, fileUrl, undefined, treGozMode && Boolean(isImage));
       setInput('');
       setSelectedFile(null);
       resetTranscript();
@@ -529,6 +547,20 @@ export const ChatInput = ({
               <FileText className="w-4 h-4 mr-2" />
               Dosya Ekle
             </DropdownMenuItem>
+            {treGozAvailable && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => setTreGozMode((enabled) => !enabled)}
+                  aria-checked={treGozMode}
+                  className={treGozMode ? 'bg-primary/10 text-primary' : ''}
+                >
+                  <Camera className="w-4 h-4 mr-2" />
+                  Tre-Göz
+                  {treGozMode && <Check className="w-4 h-4 ml-auto" />}
+                </DropdownMenuItem>
+              </>
+            )}
             <DropdownMenuItem onClick={onOpenCamera}>
               <Camera className="w-4 h-4 mr-2" />
               Canlı Görüntü

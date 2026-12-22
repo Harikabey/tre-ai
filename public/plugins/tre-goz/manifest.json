@@ -1,0 +1,7 @@
+{
+  "id": "tre-goz",
+  "name": "Tre-Göz",
+  "version": "1.0.0",
+  "description": "Görselleri OCR kullanmadan doğrudan vision destekli modelle analiz eder.",
+  "permissions": ["camera", "filesystem"]
+}

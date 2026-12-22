@@ -38,6 +38,10 @@ Tre, günümüzdeki yapay zeka modellerinin yetersiz veya eksik olduğunu fark e
 
 Tre Mağazası'ndan **Trejen**'i etkinleştirerek 16 adımlı davul/synth kanalları oluşturun, piyano rulosuna notalar yerleştirin ve miks ayarlarını düzenleyin. Tre; yerel kural tabanlı komutlarla melodi, ritim ve akor önerileri oluşturabilir veya bas kanalını ayarlayabilir. Sesler Web Audio API ile cihazda sentezlenir, proje tarayıcının yerel depolamasına kaydedilir ve aranjman WAV olarak dışa aktarılabilir. Sunucuya ses veya proje gönderilmez.
 
+### Tre-Göz görsel analizi
+
+Tre Mağazası'ndan **Tre-Göz**'ü etkinleştirip sohbet kutusunun `+` menüsünden açın. Görseller OCR ön işleminden geçirilmeden doğrudan vision destekli modele gönderilir; eklentiyi devre dışı bıraktığınızda `+` menüsünden kaldırılır ve görsel analiz isteği yapılmaz.
+
 
 ## Teknolojiler
 

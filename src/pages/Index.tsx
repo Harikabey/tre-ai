@@ -768,7 +768,7 @@ const AuthenticatedIndex = () => {
           </div>
 
           <ChatInput
-            onSend={(msg, fileUrl, genType) => sendMessage(msg, fileUrl, genType)}
+            onSend={(msg, fileUrl, genType, treGozMode) => sendMessage(msg, fileUrl, genType, treGozMode)}
             disabled={isTyping || isCurrentHidden}
             pendingQuestion={pendingQuestion}
             thinkingMode={thinkingMode}

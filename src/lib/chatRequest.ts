@@ -8,10 +8,29 @@ const PROVIDER_URLS = {
 const MAX_PAYLOAD_LENGTH = 1024 * 1024 - 1;
 const TREOS_JSON_SYSTEM_PROMPT = 'Sen bir JSON üretim motorusun. Kullanıcının verdiği görevi analiz et ve SADECE şu formatta bir JSON nesnesi döndür: {"nodes": [{"id": "1", "label": "Adım", "tool": "simulate_action", "arguments": {}}], "edges": []}. JSON dışında HİÇBİR ŞEY (açıklama, selamlama, markdown işareti) yazma.';
 
+type ChatContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
 interface ChatMessage {
-  role: string;
-  content: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string | ChatContentPart[];
 }
+
+export interface ChatRequest {
+  treGozMode?: boolean;
+  treGozImageUrl?: string;
+  messages?: unknown;
+  [key: string]: unknown;
+}
+
+const TRE_GOZ_SYSTEM_PROMPT = `TRE-GÖZ MODÜLÜ (Görsel Analiz):
+- Kullanıcının gönderdiği görseli doğrudan analiz et.
+- OCR kullanma; görseli doğrudan multimodal olarak değerlendir.
+- Görselde belge varsa: türünü belirle, özet çıkar, gerekirse çevir.
+- Görselde nesne varsa: nesneyi tanımla, kullanıcının sorusuna göre bilgi ver.
+- Emin olamadığın yorumlarda "görüntüden kesin olarak anlaşılamıyor" diye belirt.
+- Kullanıcıya her zaman Türkçe ve kısa yanıt ver.`;
 
 function sanitizeText(text: string): string {
   return text
@@ -56,6 +75,24 @@ function getTextMessages(messages: unknown): ChatMessage[] {
     .map(({ role, content }) => ({ role, content: sanitizeText(content) }));
 }
 
+function getVisionMessages(messages: ChatMessage[], imageUrl?: string): ChatMessage[] {
+  if (!imageUrl) return messages;
+  let lastUserIndex = -1;
+  messages.forEach((message, index) => {
+    if (message.role === 'user') lastUserIndex = index;
+  });
+  if (lastUserIndex < 0) return messages;
+  return messages.map((message, index) => index === lastUserIndex
+    ? {
+      ...message,
+      content: [
+        { type: 'text', text: typeof message.content === 'string' ? message.content : '' },
+        { type: 'image_url', image_url: { url: imageUrl } },
+      ],
+    }
+    : message);
+}
+
 function serializePayload(payload: { messages?: ChatMessage[]; [key: string]: unknown }): string {
   const messages = payload.messages ?? [];
   let serialized = JSON.stringify(payload);
@@ -72,19 +109,30 @@ function serializePayload(payload: { messages?: ChatMessage[]; [key: string]: un
     const lastMessage = [...messages].reverse().find(message => message.role !== 'system')
       ?? messages.at(-1);
     if (lastMessage) {
-      const originalContent = lastMessage.content;
+      const textPart = Array.isArray(lastMessage.content)
+        ? lastMessage.content.find((part): part is Extract<ChatContentPart, { type: 'text' }> => part.type === 'text')
+        : undefined;
+      const originalContent = typeof lastMessage.content === 'string' ? lastMessage.content : textPart?.text ?? '';
       let low = 0;
       let high = originalContent.length;
       while (low < high) {
         const mid = Math.ceil((low + high) / 2);
-        lastMessage.content = originalContent.slice(0, mid);
+        if (typeof lastMessage.content === 'string') {
+          lastMessage.content = originalContent.slice(0, mid);
+        } else if (textPart) {
+          textPart.text = originalContent.slice(0, mid);
+        }
         if (JSON.stringify(payload).length <= MAX_PAYLOAD_LENGTH) {
           low = mid;
         } else {
           high = mid - 1;
         }
       }
-      lastMessage.content = originalContent.slice(0, low);
+      if (typeof lastMessage.content === 'string') {
+        lastMessage.content = originalContent.slice(0, low);
+      } else if (textPart) {
+        textPart.text = originalContent.slice(0, low);
+      }
       serialized = JSON.stringify(payload);
     }
   }
@@ -98,7 +146,7 @@ function serializePayload(payload: { messages?: ChatMessage[]; [key: string]: un
 
 interface ChatRequestOptions {
   modelSelection: ModelSelection;
-  body: Record<string, unknown>;
+  body: ChatRequest;
   headers: HeadersInit;
 }
 
@@ -107,6 +155,21 @@ export async function requestChatCompletion({
   body,
   headers,
 }: ChatRequestOptions): Promise<Response> {
+  const isTreGozMode = body.treGozMode === true;
+  const treGozImageUrl = isTreGozMode && typeof body.treGozImageUrl === 'string'
+    ? body.treGozImageUrl.trim()
+    : undefined;
+  if (treGozImageUrl) {
+    try {
+      if (new URL(treGozImageUrl).protocol !== 'https:') throw new Error('Invalid image URL');
+    } catch {
+      return new Response(JSON.stringify({ error: 'Görsel analiz edilemedi' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+  }
+
   if (modelSelection.provider === 'byok') {
     const apiKey = modelSelection.apiKey.trim();
     if (!apiKey) {
@@ -125,10 +188,10 @@ export async function requestChatCompletion({
 
     const sanitizedBody = sanitizePayloadValue(body) as Record<string, unknown>;
     const isTreOSMode = sanitizedBody.treosMode === true;
-    const requestMessages = isTreOSMode
+    const plainMessages = isTreOSMode
       ? messages.filter((message) => message.role === 'user').slice(-1)
       : messages;
-    if (!requestMessages.length) {
+    if (!plainMessages.length) {
       return new Response(JSON.stringify({ error: 'A TreOS task message is required' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
@@ -148,14 +211,22 @@ export async function requestChatCompletion({
         typeof sanitizedBody.moodContext === 'string' ? sanitizedBody.moodContext : null,
       ].filter((part): part is string => Boolean(part)).join('\n\n');
 
+    const requestMessages = getVisionMessages(plainMessages, treGozImageUrl);
     const payload = {
       model: modelSelection.apiProvider === 'groq'
-        ? 'openai/gpt-oss-120b'
+        ? treGozImageUrl
+          ? 'meta-llama/llama-4-scout-17b-16e-instruct'
+          : 'openai/gpt-oss-120b'
+        : treGozImageUrl
+          ? 'google/gemini-2.5-flash-lite'
         : sanitizedBody.thinkingMode === 'deep'
           ? 'google/gemini-2.5-pro'
           : 'google/gemini-2.5-flash-lite',
       messages: [
-        { role: 'system' as const, content: systemContext },
+        {
+          role: 'system' as const,
+          content: isTreGozMode ? `${systemContext}\n\n${TRE_GOZ_SYSTEM_PROMPT}` : systemContext,
+        },
         ...requestMessages,
       ],
       stream: true,
@@ -220,6 +291,7 @@ export async function requestChatCompletion({
     : {
       ...sanitizedBody,
       ...(Array.isArray(body.messages) ? { messages: requestMessages } : {}),
+      ...(isTreGozMode ? { treGozMode: true, ...(treGozImageUrl ? { treGozImageUrl } : {}) } : {}),
       provider: 'default',
     };
   const serializedPayload = serializePayload(payload);

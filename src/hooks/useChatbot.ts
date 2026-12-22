@@ -533,7 +533,12 @@ export const useChatbot = () => {
     });
   }, [updateConversationMessages]);
 
-  const streamChat = useCallback(async (conversationId: string, userMessage: string): Promise<string> => {
+  const streamChat = useCallback(async (
+    conversationId: string,
+    userMessage: string,
+    treGozMode = false,
+    treGozImageUrl?: string,
+  ): Promise<string> => {
     // Get all messages for context
     const { data: historyData } = await supabase
       .from('messages')
@@ -604,6 +609,8 @@ export const useChatbot = () => {
         connectedAccounts,
         userPreferences,
         showThinking: localStorage.getItem('ai_chatbot_show_thinking') === 'true',
+        treGozMode,
+        ...(treGozMode && treGozImageUrl ? { treGozImageUrl } : {}),
       },
     });
 
@@ -1088,7 +1095,12 @@ export const useChatbot = () => {
     return details.join('\n\n');
   }, [user?.id]);
 
-  const sendMessage = useCallback(async (input: string, fileUrl?: string, generationType?: 'image' | 'gif') => {
+  const sendMessage = useCallback(async (
+    input: string,
+    fileUrl?: string,
+    generationType?: 'image' | 'gif',
+    treGozMode = false,
+  ) => {
     const trimmedInput = input.trim();
     if (!trimmedInput || !user) return;
 
@@ -1155,7 +1167,18 @@ export const useChatbot = () => {
     }
 
     try {
-      if (trimmedInput.toLocaleLowerCase('tr-TR') === '#tre') {
+      if (treGozMode && fileUrl) {
+        try {
+          const assistantContent = await streamChat(activeConversationId, trimmedInput, true, fileUrl);
+          if (!assistantContent.trim()) throw new Error('Empty image analysis response');
+          await saveMessage(activeConversationId, 'assistant', assistantContent);
+        } catch (error) {
+          console.error('Tre-Göz image analysis failed:', error);
+          const errorContent = 'Görsel analiz edilemedi';
+          updateLastBotMessage(errorContent);
+          await saveMessage(activeConversationId, 'assistant', errorContent);
+        }
+      } else if (trimmedInput.toLocaleLowerCase('tr-TR') === '#tre') {
         const responseContent = '🎉 Bravo! Gizli bir Easter Egg buldun. Sen gerçek bir Tre uzmanısın!';
         updateConversationMessages(activeConversationId, previous => [
           ...previous,
@@ -1445,7 +1468,7 @@ export const useChatbot = () => {
           }
         } else {
           // Normal chat flow
-          const assistantContent = await streamChat(activeConversationId, trimmedInput);
+          const assistantContent = await streamChat(activeConversationId, trimmedInput, treGozMode);
           // Save assistant message to DB
           await saveMessage(activeConversationId, 'assistant', assistantContent);
         }

@@ -1,4 +1,4 @@
-export type PluginId = 'stockfish' | 'papaparse' | 'image' | 'graphviz' | 'sqlite' | 'z3';
+export type PluginId = 'stockfish' | 'papaparse' | 'image' | 'graphviz' | 'sqlite' | 'z3' | 'tre-goz';
 
 export interface PluginAsset {
   url: string;
@@ -101,6 +101,16 @@ export const STORE_PLUGINS: StorePlugin[] = [
       { url: `${Z3_BASE}/z3-built.wasm`, contentType: 'application/wasm' },
     ],
   },
+  {
+    id: 'tre-goz',
+    name: 'Tre-Göz',
+    description: 'Görselleri OCR kullanmadan doğrudan vision destekli modelle analiz eder.',
+    sizeBytes: 0,
+    sizeLabel: 'Yerleşik',
+    minMemoryGb: 0,
+    wasm: false,
+    assets: [],
+  },
 ];
 
 export type InstalledPluginIds = PluginId[];
@@ -133,11 +143,16 @@ export const verifyInstalledPlugins = async (): Promise<InstalledPluginIds> => {
   const savedIds = readInstalledIds().filter((id) => id !== 'papaparse');
   if (savedIds.length === 0) return [];
 
-  const cache = await getCache();
+  const needsCache = savedIds.some((id) => getPlugin(id).assets.length > 0);
+  const cache = needsCache ? await getCache() : null;
   const verified: InstalledPluginIds = [];
   for (const id of savedIds) {
     const plugin = getPlugin(id);
-    const responses = await Promise.all(plugin.assets.map((asset) => cache.match(asset.url)));
+    if (plugin.assets.length === 0) {
+      verified.push(id);
+      continue;
+    }
+    const responses = await Promise.all(plugin.assets.map((asset) => cache!.match(asset.url)));
     const valid = responses.every((response, index) => {
       if (!response?.ok) return false;
       const asset = plugin.assets[index];
@@ -159,6 +174,10 @@ export const installPlugin = async (id: PluginId): Promise<void> => {
     throw new Error('PapaParse doğrudan import edilir; indirme işlemi gerekmez.');
   }
   const plugin = getPlugin(id);
+  if (plugin.assets.length === 0) {
+    writeInstalledIds([...readInstalledIds(), id]);
+    return;
+  }
   const cache = await getCache();
   const storedUrls: string[] = [];
 
@@ -184,9 +203,11 @@ export const installPlugin = async (id: PluginId): Promise<void> => {
 };
 
 export const removePlugin = async (id: PluginId): Promise<void> => {
-  const cache = await getCache();
   const plugin = getPlugin(id);
-  await Promise.all(plugin.assets.map((asset) => cache.delete(asset.url)));
+  if (plugin.assets.length > 0) {
+    const cache = await getCache();
+    await Promise.all(plugin.assets.map((asset) => cache.delete(asset.url)));
+  }
   writeInstalledIds(readInstalledIds().filter((installedId) => installedId !== id));
 };
 
