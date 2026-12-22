@@ -2,7 +2,7 @@
 import { useState, KeyboardEvent, useRef, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Send, Sparkles, Plus, Zap, Brain, Image, FileText, X, Loader2, Mic, MicOff, Palette, Camera, Video, Film, ScreenShare, Check } from 'lucide-react';
+import { Send, Sparkles, Plus, Zap, Brain, Image, FileText, X, Loader2, Mic, MicOff, Palette, Camera, Video, Film, ScreenShare } from 'lucide-react';
 import { ThinkingMode } from '@/hooks/useChatbot';
 import { setVoiceMode } from '@/hooks/useChatbot';
 import { supabase } from '@/integrations/supabase/client';
@@ -29,6 +29,7 @@ interface ChatInputProps {
   thinkingMode: ThinkingMode;
   onThinkingModeChange: (mode: ThinkingMode) => void;
   onOpenCamera?: () => void;
+  onOpenTreGoz?: () => void;
   onOpenScreenShare?: () => void;
   currentMood?: string;
 }
@@ -41,6 +42,7 @@ export const ChatInput = ({
   thinkingMode,
   onThinkingModeChange,
   onOpenCamera,
+  onOpenTreGoz,
   onOpenScreenShare,
   currentMood,
 }: ChatInputProps) => {
@@ -51,7 +53,6 @@ export const ChatInput = ({
   const [isUploading, setIsUploading] = useState(false);
   const [showVoiceAnimation, setShowVoiceAnimation] = useState(false);
   const [treGozAvailable, setTreGozAvailable] = useState(false);
-  const [treGozMode, setTreGozMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -217,10 +218,6 @@ export const ChatInput = ({
       const url = await uploadFile(selectedFile);
       const selectedFileIsImage = selectedFile.type.startsWith('image/')
         || /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(selectedFile.name);
-      if (!url && treGozMode && selectedFileIsImage) {
-        toast.error('Görsel analiz edilemedi');
-        return;
-      }
       if (url) {
         fileUrl = url;
         
@@ -270,7 +267,7 @@ export const ChatInput = ({
     }
 
     if (messageContent) {
-      onSend(messageContent, fileUrl, undefined, treGozMode && Boolean(isImage));
+      onSend(messageContent, fileUrl);
       setInput('');
       setSelectedFile(null);
       resetTranscript();
@@ -444,6 +441,22 @@ export const ChatInput = ({
     }
   }, [isListening, startListening, stopListening, haptic]);
 
+  const handleOpenTreGoz = async () => {
+    try {
+      const installed = await verifyInstalledPlugins();
+      if (!installed.includes('tre-goz')) {
+        setTreGozAvailable(false);
+        toast.info('Tre-Göz eklentisi kapalı.');
+        return;
+      }
+      setTreGozAvailable(true);
+      onOpenTreGoz?.();
+    } catch (error) {
+      console.error('Tre-Göz plugin verification failed:', error);
+      toast.error('Tre-Göz açılamadı.');
+    }
+  };
+
   // Long press handler for mic button
   const handleMicPointerDown = useCallback(() => {
     longPressTimerRef.current = setTimeout(() => {
@@ -551,13 +564,12 @@ export const ChatInput = ({
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  onClick={() => setTreGozMode((enabled) => !enabled)}
-                  aria-checked={treGozMode}
-                  className={treGozMode ? 'bg-primary/10 text-primary' : ''}
+                  onClick={() => void handleOpenTreGoz()}
+                  aria-checked={treGozAvailable}
+                  className="text-primary"
                 >
                   <Camera className="w-4 h-4 mr-2" />
                   Tre-Göz
-                  {treGozMode && <Check className="w-4 h-4 ml-auto" />}
                 </DropdownMenuItem>
               </>
             )}

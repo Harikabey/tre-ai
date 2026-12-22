@@ -249,6 +249,7 @@ const AuthenticatedIndex = () => {
   const [isImageHistoryOpen, setIsImageHistoryOpen] = useState(false);
   const [isMemoryPanelOpen, setIsMemoryPanelOpen] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [isTreGozOpen, setIsTreGozOpen] = useState(false);
   const [isScreenShareOpen, setIsScreenShareOpen] = useState(false);
   const [isAccountsPanelOpen, setIsAccountsPanelOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -774,6 +775,7 @@ const AuthenticatedIndex = () => {
             thinkingMode={thinkingMode}
             onThinkingModeChange={setThinkingMode}
             onOpenCamera={() => setIsCameraOpen(true)}
+            onOpenTreGoz={() => setIsTreGozOpen(true)}
             onOpenScreenShare={() => setIsScreenShareOpen(true)}
             currentMood={currentMood?.mood}
           />
@@ -823,6 +825,13 @@ const AuthenticatedIndex = () => {
         isOpen={isCameraOpen}
         onClose={() => setIsCameraOpen(false)}
         onAnalysisComplete={handleCameraAnalysis}
+      />
+
+      <LiveCameraView
+        isOpen={isTreGozOpen}
+        treGozMode
+        onClose={() => setIsTreGozOpen(false)}
+        onAnalysisComplete={() => undefined}
       />
 
       <LiveScreenShareView

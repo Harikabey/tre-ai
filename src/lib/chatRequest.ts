@@ -44,7 +44,8 @@ function sanitizePayloadValue(value: unknown): unknown {
   if (typeof value === 'object' && value !== null) {
     return Object.fromEntries(
       Object.entries(value)
-        .filter(([key]) => {
+        .filter(([key]: [string, unknown]) => {
+          if (key === 'treGozImageUrl') return true;
           const keyParts = key
             .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
             .toLowerCase()
@@ -54,7 +55,12 @@ function sanitizePayloadValue(value: unknown): unknown {
             (keyParts.includes('data') && keyParts.includes('url'))
           );
         })
-        .map(([key, nestedValue]) => [key, sanitizePayloadValue(nestedValue)]),
+        .map(([key, nestedValue]: [string, unknown]) => [
+          key,
+          key === 'treGozImageUrl' && typeof nestedValue === 'string'
+            ? nestedValue
+            : sanitizePayloadValue(nestedValue),
+        ]),
     );
   }
   return value;

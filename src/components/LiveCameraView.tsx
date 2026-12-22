@@ -1,19 +1,24 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import { useCamera } from '@/hooks/useCamera';
 import { useVoice } from '@/hooks/useVoice';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
-import { Camera, X, RotateCcw, Loader2, AlertCircle, Volume2, VolumeX, Mic, MicOff, Play, Pause } from 'lucide-react';
+import { Camera, X, RotateCcw, Loader2, AlertCircle, Volume2, VolumeX, Mic, MicOff, Play, Pause, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { supabase } from '@/integrations/supabase/client';
+import { readModelSelection } from '@/hooks/useModelSelection';
+import { requestChatCompletion } from '@/lib/chatRequest';
 
 interface LiveCameraViewProps {
   isOpen: boolean;
   onClose: () => void;
   onAnalysisComplete: (analysis: string, imageDataUrl: string) => void;
+  treGozMode?: boolean;
 }
 
-export const LiveCameraView = ({ isOpen, onClose, onAnalysisComplete }: LiveCameraViewProps) => {
+export const LiveCameraView = ({ isOpen, onClose, onAnalysisComplete, treGozMode = false }: LiveCameraViewProps) => {
   const { videoRef, isActive, isCapturing, error, startCamera, stopCamera, captureFrame, switchCamera } = useCamera();
   const { playText, stopAudio, isPlaying, isLoading: isVoiceLoading } = useVoice();
   const { isListening, transcript, isSupported: isSpeechSupported, startListening, stopListening, resetTranscript } = useSpeechRecognition();
@@ -23,6 +28,7 @@ export const LiveCameraView = ({ isOpen, onClose, onAnalysisComplete }: LiveCame
   const [currentAnalysis, setCurrentAnalysis] = useState('');
   const [continuousMode, setContinuousMode] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState('');
+  const [treGozQuestion, setTreGozQuestion] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
   const continuousIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -99,6 +105,78 @@ export const LiveCameraView = ({ isOpen, onClose, onAnalysisComplete }: LiveCame
     }
   }, [captureFrame]);
 
+  const analyzeTreGozFrame = useCallback(async (question: string): Promise<string | null> => {
+    const dataUrl = await captureFrame();
+    if (!dataUrl) return null;
+
+    try {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session?.access_token) throw new Error('Oturum doğrulanamadı');
+
+      const modelSelection = readModelSelection();
+      const prompt = question.trim() || 'Ne bu?';
+      const response = await requestChatCompletion({
+        modelSelection,
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: {
+          messages: [{ role: 'user', content: prompt }],
+          treGozMode: true,
+          treGozImageUrl: dataUrl,
+          thinkingMode: 'fast',
+          language: 'tr',
+        },
+      });
+
+      if (!response.ok) return null;
+      if (!response.body) return null;
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let analysis = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.startsWith('data: ') || line.trim() === 'data: [DONE]') continue;
+          try {
+            const parsed = JSON.parse(line.slice(6));
+            const content = parsed.choices?.[0]?.delta?.content
+              ?? parsed.choices?.[0]?.message?.content;
+            if (typeof content === 'string') analysis += content;
+          } catch {
+            // Ignore incomplete/non-JSON stream events.
+          }
+        }
+      }
+
+      if (buffer.startsWith('data: ') && buffer.trim() !== 'data: [DONE]') {
+        try {
+          const parsed = JSON.parse(buffer.slice(6));
+          const content = parsed.choices?.[0]?.delta?.content
+            ?? parsed.choices?.[0]?.message?.content;
+          if (typeof content === 'string') analysis += content;
+        } catch {
+          // Ignore an incomplete final stream event.
+        }
+      }
+
+      return analysis.trim() || null;
+    } catch (error) {
+      console.error('Tre-Göz camera analysis failed:', error);
+      return null;
+    }
+  }, [captureFrame]);
+
   const handleCaptureWithQuestion = async (question?: string) => {
     if (isAnalyzing) return;
     
@@ -106,6 +184,19 @@ export const LiveCameraView = ({ isOpen, onClose, onAnalysisComplete }: LiveCame
     setPendingQuestion('');
     
     try {
+      if (treGozMode) {
+        const analysis = await analyzeTreGozFrame(question ?? treGozQuestion);
+        if (!analysis) {
+          setCurrentAnalysis('Görsel analiz edilemedi');
+          toast.error('Görsel analiz edilemedi');
+          return;
+        }
+        setCurrentAnalysis(analysis);
+        setTreGozQuestion('');
+        if (voiceEnabled) playText(analysis);
+        return;
+      }
+
       const dataUrl = await captureFrame();
       if (!dataUrl) {
         toast.error('Görüntü yakalanamadı');
@@ -200,7 +291,7 @@ export const LiveCameraView = ({ isOpen, onClose, onAnalysisComplete }: LiveCame
         <div className="flex items-center justify-between p-4 border-b border-border/50">
           <div className="flex items-center gap-2">
             <Camera className="w-5 h-5 text-primary" />
-            <h2 className="text-lg font-semibold">Canlı Görüşme</h2>
+            <h2 className="text-lg font-semibold">{treGozMode ? 'Tre-Göz' : 'Canlı Görüşme'}</h2>
             {continuousMode && (
               <span className="px-2 py-0.5 text-xs bg-primary/20 text-primary rounded-full animate-pulse">
                 Canlı
@@ -277,6 +368,35 @@ export const LiveCameraView = ({ isOpen, onClose, onAnalysisComplete }: LiveCame
 
         {/* Controls */}
         <div className="p-4 pb-safe border-t border-border/50">
+          {treGozMode && (
+            <div className="mb-3 flex gap-2">
+              <Textarea
+                value={treGozQuestion}
+                onChange={(event) => setTreGozQuestion(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    void handleCaptureWithQuestion(treGozQuestion);
+                  }
+                }}
+                placeholder="Kameraya tutulan şey hakkında soru sor..."
+                disabled={!isActive || isAnalyzing}
+                rows={1}
+                className="min-h-10 max-h-24 resize-none"
+              />
+              <Button
+                type="button"
+                size="icon"
+                variant="glow"
+                onClick={() => void handleCaptureWithQuestion(treGozQuestion)}
+                disabled={!isActive || isCapturing || isAnalyzing}
+                className="h-10 w-10 shrink-0"
+                aria-label="Kamera karesini sor"
+              >
+                {isAnalyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              </Button>
+            </div>
+          )}
           <div className="flex items-center justify-center gap-3">
             {/* Switch Camera */}
             <Button 
@@ -346,7 +466,9 @@ export const LiveCameraView = ({ isOpen, onClose, onAnalysisComplete }: LiveCame
           
           {/* Help text */}
           <p className="text-center text-xs text-muted-foreground mt-3">
-            🎤 Sesli soru sorun • 📷 Tek kare • ▶️ Sürekli analiz
+            {treGozMode
+              ? 'Kameraya tutup soru yazın; geçerli kare analiz edilir'
+              : '🎤 Sesli soru sorun • 📷 Tek kare • ▶️ Sürekli analiz'}
           </p>
         </div>
       </div>
