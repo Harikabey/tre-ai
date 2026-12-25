@@ -20,6 +20,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  StickyNote,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -58,6 +59,7 @@ const pluginIcons = {
   sqlite: Database,
   z3: Cpu,
   'tre-goz': Camera,
+  'tre-not': StickyNote,
 } satisfies Record<PluginId, typeof Cpu>;
 
 type AgentModuleId = 'treos' | 'trejen' | 'tremeji' | 'simitci' | 'tre-nt' | 'treforge' | 'tre-fik';
@@ -71,6 +73,7 @@ const pluginGradients: Record<PluginId, string> = {
   sqlite: 'from-amber-500/15 via-card to-orange-500/10',
   z3: 'from-violet-500/15 via-card to-fuchsia-500/10',
   'tre-goz': 'from-cyan-500/15 via-card to-blue-500/10',
+  'tre-not': 'from-amber-500/15 via-card to-yellow-500/10',
 };
 
 const categories = [
@@ -177,6 +180,7 @@ const Store = () => {
       await installPlugin(id);
       setInstalled(await verifyInstalledPlugins());
       toast.success(`${STORE_PLUGINS.find((plugin) => plugin.id === id)?.name} kuruldu.`);
+      if (id === 'tre-not') navigate('/Tre-Not');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Eklenti indirilemedi.');
     } finally {
@@ -196,6 +200,7 @@ const Store = () => {
         stockfishStop.current = null;
       }
       toast.success(`${STORE_PLUGINS.find((plugin) => plugin.id === id)?.name} kaldırıldı.`);
+      if (id === 'tre-not') navigate('/');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Eklenti kaldırılamadı.');
     } finally {
@@ -470,7 +475,7 @@ const Store = () => {
           </a>
         )}
         <div className="mt-auto flex w-full flex-wrap items-center gap-2">
-          {plugin.id === 'tre-goz' ? (
+          {plugin.id === 'tre-goz' || plugin.id === 'tre-not' ? (
             isInstalled ? (
               <Button size="sm" className="w-full whitespace-normal" variant="outline" onClick={() => void handleRemove(plugin.id)} disabled={busy}>
                 {busy ? <Loader2 className="animate-spin" /> : <Trash2 />}

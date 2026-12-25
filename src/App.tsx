@@ -35,6 +35,7 @@ const TreOS = lazy(() => import("./pages/TreOS"));
 const TrejenPage = lazy(() => import("./pages/TrejenPage"));
 const SimitciPage = lazy(() => import("./pages/SimitciPage"));
 const TreNtPage = lazy(() => import("./pages/TreNtPage"));
+const TreNotPage = lazy(() => import("./pages/TreNotPage"));
 const TreForgePage = lazy(() => import("./pages/TreForgePage"));
 const TreFikPage = lazy(() => import("./pages/TreFikPage"));
 const TreAkademiPage = lazy(() => import("./pages/TreAkademiPage"));
@@ -158,6 +159,13 @@ const App = () => (
                 <Suspense fallback={<main className="flex min-h-screen items-center justify-center bg-background text-foreground">si-MİTÇİ yükleniyor...</main>}>
                   <SimitciPage />
                 </Suspense>
+              } />
+              <Route path="/Tre-Not" element={
+                <ProtectedRoute>
+                  <Suspense fallback={<main className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-100">Tre-Not yükleniyor...</main>}>
+                    <TreNotPage />
+                  </Suspense>
+                </ProtectedRoute>
               } />
               <Route path="/tre-nt" element={
                 <Suspense fallback={<main className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-100">Tre-nt yükleniyor...</main>}>

@@ -1,4 +1,4 @@
-export type PluginId = 'stockfish' | 'papaparse' | 'image' | 'graphviz' | 'sqlite' | 'z3' | 'tre-goz';
+export type PluginId = 'stockfish' | 'papaparse' | 'image' | 'graphviz' | 'sqlite' | 'z3' | 'tre-goz' | 'tre-not';
 
 export interface PluginAsset {
   url: string;
@@ -105,6 +105,16 @@ export const STORE_PLUGINS: StorePlugin[] = [
     id: 'tre-goz',
     name: 'Tre-Göz',
     description: 'Görselleri OCR kullanmadan doğrudan vision destekli modelle analiz eder.',
+    sizeBytes: 0,
+    sizeLabel: 'Yerleşik',
+    minMemoryGb: 0,
+    wasm: false,
+    assets: [],
+  },
+  {
+    id: 'tre-not',
+    name: 'Tre-Not',
+    description: 'Metin yazın, çizim yapın, el yazısını tarayın ve notlarınızı güvenle saklayın.',
     sizeBytes: 0,
     sizeLabel: 'Yerleşik',
     minMemoryGb: 0,
