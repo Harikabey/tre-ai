@@ -37,6 +37,8 @@ import {
 } from '@/components/ui/dialog';
 import { useSystemCapabilities } from '@/hooks/useSystemCapabilities';
 import { useModelSelection } from '@/hooks/useModelSelection';
+import { useWebGPU } from '@/hooks/useWebGPU';
+import { useLocalModel } from '@/hooks/useLocalModel';
 import {
   installPlugin,
   removePlugin,
@@ -89,6 +91,7 @@ const categories = [
 ] satisfies { id: string; title: string; modules: StoreModuleId[] }[];
 
 const featuredModuleIds = ['treos', 'trejen', 'tremeji', 'tre-nt'];
+const PWA_LOCAL_MODEL_ID = 'Qwen3-4B-q4f16_1-MLC';
 
 interface AgentModule {
   id: AgentModuleId;
@@ -110,6 +113,14 @@ const Store = () => {
   const navigate = useNavigate();
   const capabilities = useSystemCapabilities();
   const { setProvider } = useModelSelection();
+  const { isSupported: isWebGpuSupported } = useWebGPU();
+  const {
+    selectedModelId: pwaSelectedModelId,
+    isLoading: isPwaModelLoading,
+    progress: pwaModelProgress,
+    isReady: isPwaModelReady,
+    downloadModel: downloadPwaModel,
+  } = useLocalModel();
   const [installed, setInstalled] = useState<PluginId[]>([]);
   const [busyPlugin, setBusyPlugin] = useState<PluginId | null>(null);
   const [output, setOutput] = useState<Partial<Record<PluginId, string>>>({});
@@ -243,15 +254,20 @@ const Store = () => {
 
   const handleGgufDownload = async () => {
     const api = window.electronAPI;
-    if (!api) {
-      toast.error('Yerel Motor yalnızca TreAI masaüstü uygulamasında kullanılabilir.');
-      return;
-    }
     setGgufBusy(true);
     setGgufProgress(null);
     try {
-      setGgufStatus(await api.downloadLocalModel());
-      toast.success('Tre GGUF modeli indirildi.');
+      if (api) {
+        setGgufStatus(await api.downloadLocalModel());
+        toast.success('Tre GGUF modeli indirildi.');
+      } else {
+        if (!isWebGpuSupported) {
+          throw new Error('Yerel model için WebGPU destekli güncel bir tarayıcı gerekir.');
+        }
+        await downloadPwaModel(PWA_LOCAL_MODEL_ID);
+        setProvider('local');
+        toast.success('Yerel WebGPU motoru hazır ve etkin.');
+      }
     } catch {
       toast.error('İndirme başarısız');
     } finally {
@@ -262,19 +278,24 @@ const Store = () => {
 
   const handleGgufActivate = async () => {
     const api = window.electronAPI;
-    if (!api) {
-      toast.error('Yerel Motor yalnızca TreAI masaüstü uygulamasında kullanılabilir.');
-      return;
-    }
     setGgufBusy(true);
     setGgufProgress(null);
     try {
-      const status = await api.startLocalEngine();
-      setGgufStatus((current) => ({ ...current, ...status }));
-      setProvider('tre-gguf');
-      toast.success(`Yerel Motor etkin. Sohbetler ${status.port} portunda çalışıyor.`);
-    } catch {
-      toast.error('Yerel motor başlatılamadı, tekrar deneyin');
+      if (api) {
+        const status = await api.startLocalEngine();
+        setGgufStatus((current) => ({ ...current, ...status }));
+        setProvider('tre-gguf');
+        toast.success(`Yerel Motor etkin. Sohbetler ${status.port} portunda çalışıyor.`);
+      } else {
+        if (!isWebGpuSupported) {
+          throw new Error('Yerel model için WebGPU destekli güncel bir tarayıcı gerekir.');
+        }
+        await downloadPwaModel(PWA_LOCAL_MODEL_ID);
+        setProvider('local');
+        toast.success('Yerel WebGPU motoru hazır ve etkin.');
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Yerel motor başlatılamadı, tekrar deneyin');
     } finally {
       setGgufBusy(false);
       setGgufProgress(null);
@@ -497,7 +518,9 @@ const Store = () => {
     const requirements = plugin.id === 'tre-goz'
       ? ['📷 Kamera', '📁 Dosya erişimi']
       : plugin.id === 'tre-gguf'
-      ? ['💾 ~4.5 GB disk', '🖥️ TreAI masaüstü']
+      ? window.electronAPI
+        ? ['💾 ~4.5 GB disk', '🖥️ llama-server']
+        : ['⚡ WebGPU', '💾 ~2.2 GB depolama']
       : plugin.id === 'image'
       ? ['🖼️ JPEG', '📷 Dosya']
       : plugin.id === 'papaparse'
@@ -513,23 +536,35 @@ const Store = () => {
     return (
       <ModuleCard
         key={plugin.id}
-        title={plugin.name}
-        description={plugin.description}
+        title={plugin.id === 'tre-gguf' && !window.electronAPI ? 'Yerel Motor (Tre WebGPU)' : plugin.name}
+        description={plugin.id === 'tre-gguf' && !window.electronAPI
+          ? 'Çevrimdışı, hızlı; Ollama veya masaüstü uygulaması gerektirmez.'
+          : plugin.description}
         icon={<Icon />}
         gradient={pluginGradients[plugin.id]}
         requirements={requirements}
         className={className}
       >
-        <p className="mb-3 text-xs text-muted-foreground">Boyut: {plugin.sizeLabel}</p>
+        <p className="mb-3 text-xs text-muted-foreground">
+          Boyut: {plugin.id === 'tre-gguf' && !window.electronAPI ? '~2.2 GB · Qwen3 4B WebGPU' : plugin.sizeLabel}
+        </p>
         {plugin.id === 'tre-gguf' && (
           <div className="mb-3 space-y-3">
             <p className="text-xs text-muted-foreground">
-              Model diske indirilir ve TreAI ile birlikte gelen llama-server tarafından çalıştırılır.
+              {window.electronAPI
+                ? 'GGUF modeli diske indirilir ve TreAI ile birlikte gelen llama-server tarafından çalıştırılır.'
+                : 'PWA güvenlik sınırları nedeniyle sunucu süreci başlatılamaz. Bu sürüm modeli tarayıcı içindeki WebGPU motoruyla çalıştırır; model IndexedDB önbelleğinde saklanır.'}
             </p>
-            {ggufBusy && !ggufProgress && (
+            {ggufBusy && !ggufProgress && (window.electronAPI || pwaSelectedModelId === PWA_LOCAL_MODEL_ID) && (
               <p className="text-xs text-muted-foreground" role="status" aria-live="polite">
-                Yerel motor başlatılıyor…
+                {window.electronAPI ? 'Yerel motor başlatılıyor…' : `WebGPU modeli yükleniyor… ${pwaModelProgress}%`}
               </p>
+            )}
+            {!window.electronAPI && isPwaModelLoading && pwaSelectedModelId === PWA_LOCAL_MODEL_ID && (
+              <Progress value={pwaModelProgress} aria-label={`WebGPU model indirme ilerlemesi: yüzde ${pwaModelProgress}`} />
+            )}
+            {!window.electronAPI && !isWebGpuSupported && (
+              <p className="text-xs text-destructive">Bu tarayıcı WebGPU’yu desteklemiyor.</p>
             )}
             {ggufBusy && ggufProgress && (
               <div className="space-y-1.5" role="status" aria-live="polite">
@@ -543,13 +578,10 @@ const Store = () => {
                 />
               </div>
             )}
-            {ggufStatus.running && (
+            {(ggufStatus.running || (!window.electronAPI && isPwaModelReady && pwaSelectedModelId === PWA_LOCAL_MODEL_ID)) && (
               <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400" role="status">
-                Etkin · 127.0.0.1:{ggufStatus.port}
+                {window.electronAPI ? `Etkin · 127.0.0.1:${ggufStatus.port}` : 'WebGPU motoru hazır'}
               </p>
-            )}
-            {!window.electronAPI && (
-              <p className="text-xs text-muted-foreground">İndirme ve çalıştırma için TreAI masaüstü sürümü gerekir.</p>
             )}
           </div>
         )}
@@ -583,7 +615,7 @@ const Store = () => {
         )}
         {plugin.id === 'tre-gguf' ? (
           <div className="mt-auto flex w-full flex-wrap items-center gap-2">
-            {!ggufStatus.modelDownloaded ? (
+            {window.electronAPI ? !ggufStatus.modelDownloaded ? (
               <Button
                 size="sm"
                 className="w-full whitespace-normal"
@@ -602,6 +634,18 @@ const Store = () => {
               >
                 {ggufBusy ? <Loader2 className="animate-spin" /> : ggufStatus.running ? <Check /> : <Package />}
                 {ggufStatus.running ? 'Sohbette kullan' : 'Etkinleştir'}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                className="w-full whitespace-normal"
+                onClick={() => void (isPwaModelReady && pwaSelectedModelId === PWA_LOCAL_MODEL_ID
+                  ? handleGgufActivate()
+                  : handleGgufDownload())}
+                disabled={ggufBusy || !isWebGpuSupported || isPwaModelLoading}
+              >
+                {ggufBusy || isPwaModelLoading ? <Loader2 className="animate-spin" /> : isPwaModelReady && pwaSelectedModelId === PWA_LOCAL_MODEL_ID ? <Check /> : <Package />}
+                {isPwaModelReady && pwaSelectedModelId === PWA_LOCAL_MODEL_ID ? 'Etkinleştir' : 'İndir'}
               </Button>
             )}
           </div>

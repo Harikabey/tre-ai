@@ -76,6 +76,12 @@ export function ModelSelectionSettings() {
   } = useLocalModel();
 
   useEffect(() => {
+    if (!window.electronAPI && provider === 'tre-gguf') {
+      setProvider('local');
+    }
+  }, [provider, setProvider]);
+
+  useEffect(() => {
     if (!window.electronAPI) return;
     void window.electronAPI.getLocalEngineStatus()
       .then((status) => {
@@ -167,7 +173,9 @@ export function ModelSelectionSettings() {
           className="gap-3"
           aria-label="AI motoru seçimi"
         >
-          {modelOptions.map((option) => (
+          {modelOptions
+            .filter((option) => option.value !== 'tre-gguf' || Boolean(window.electronAPI))
+            .map((option) => (
             <Label
               key={option.value}
               htmlFor={`model-provider-${option.value}`}
