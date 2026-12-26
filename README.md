@@ -42,6 +42,10 @@ Tre Mağazası'ndan **Trejen**'i etkinleştirerek 16 adımlı davul/synth kanall
 
 Tre Mağazası'ndan **Tre-Göz**'ü etkinleştirip sohbet kutusunun `+` menüsünden açın. Görseller OCR ön işleminden geçirilmeden doğrudan vision destekli modele gönderilir; eklentiyi devre dışı bıraktığınızda `+` menüsünden kaldırılır ve görsel analiz isteği yapılmaz.
 
+### Yerel Motor (Tre GGUF)
+
+TreAI masaüstü uygulamasında Tre Mağazası'ndan **Yerel Motor (Tre GGUF)** modelini indirin ve etkinleştirin. Yaklaşık 4,5 GB'lık Qwen GGUF modeli cihazınızın diskine kaydedilir; llama-server TreAI ile gelir, Ollama kurulumu gerekmez. Etkinleştirince Ayarlar'daki motor seçimi otomatik olarak Tre GGUF'a geçer. Sohbet yerel olarak çalışır; modelin ilk indirilmesi için internet bağlantısı gerekir.
+
 
 ## Teknolojiler
 

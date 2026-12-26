@@ -1,4 +1,4 @@
-export type PluginId = 'stockfish' | 'papaparse' | 'image' | 'graphviz' | 'sqlite' | 'z3' | 'tre-goz' | 'tre-not';
+export type PluginId = 'stockfish' | 'papaparse' | 'image' | 'graphviz' | 'sqlite' | 'z3' | 'tre-goz' | 'tre-not' | 'tre-gguf';
 
 export interface PluginAsset {
   url: string;
@@ -118,6 +118,16 @@ export const STORE_PLUGINS: StorePlugin[] = [
     sizeBytes: 0,
     sizeLabel: 'Yerleşik',
     minMemoryGb: 0,
+    wasm: false,
+    assets: [],
+  },
+  {
+    id: 'tre-gguf',
+    name: 'Yerel Motor (Tre GGUF)',
+    description: 'Çevrimdışı, hızlı, Ollama gerektirmez.',
+    sizeBytes: 4_800_000_000,
+    sizeLabel: '~4.5 GB · Qwen2.5-7B-Instruct-Q4_K_M',
+    minMemoryGb: 8,
     wasm: false,
     assets: [],
   },

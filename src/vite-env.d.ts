@@ -1,8 +1,10 @@
 /// <reference types="vite/client" />
 
-declare const __APP_VERSION__: string;
+export {};
 
 declare global {
+  const __APP_VERSION__: string;
+
   interface ImportMetaEnv {
     readonly VITE_TREOS_BRIDGE_EXE_AVAILABLE?: string;
   }
@@ -22,22 +24,23 @@ declare global {
         latestVersion?: string;
         downloadUrl?: string;
       }>;
+      getLocalEngineStatus: () => Promise<{
+        modelDownloaded: boolean;
+        running: boolean;
+        port: number | null;
+      }>;
+      downloadLocalModel: () => Promise<{
+        modelDownloaded: boolean;
+        running: boolean;
+        port: number | null;
+      }>;
+      startLocalEngine: () => Promise<{ running: boolean; port: number }>;
+      onLocalEngineProgress: (callback: (progress: {
+        task: 'model' | 'runtime';
+        downloadedBytes: number;
+        totalBytes: number;
+        percent: number | null;
+      }) => void) => () => void;
     };
   }
-}
-
-declare module '@graphviz-wasm-wrapper' {
-  interface GraphvizInstance {
-    layout(source: string, format: string, engine: string): string;
-  }
-
-  interface GraphvizRuntime {
-    Graphviz: new () => GraphvizInstance;
-    destroy(graph: GraphvizInstance): void;
-  }
-
-  const loadGraphviz: (moduleOverrides: {
-    locateFile: (path: string, prefix: string) => string;
-  }) => Promise<GraphvizRuntime>;
-  export default loadGraphviz;
 }

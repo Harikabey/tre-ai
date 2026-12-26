@@ -26,7 +26,7 @@ const modelOptions: {
 }[] = [
   {
     value: 'default',
-    title: 'Varsayılan (Bulut)',
+    title: 'Varsayılan API',
     description: "Tre'nin kendi altyapısı. Ücretsiz, hızlı.",
   },
   {
@@ -36,8 +36,13 @@ const modelOptions: {
   },
   {
     value: 'local',
-    title: 'Yerel Motor',
+    title: 'WebGPU Yerel',
     description: 'Modeli cihazına indir, sohbetlerini çevrimdışı çalıştır.',
+  },
+  {
+    value: 'tre-gguf',
+    title: 'Tre GGUF (llama-server)',
+    description: 'Tre Mağazası’ndan indirilen GGUF modelini yerel llama-server ile çalıştır.',
   },
 ];
 
@@ -52,6 +57,8 @@ export function ModelSelectionSettings() {
     isConfigured,
   } = useModelSelection();
   const [keyDraft, setKeyDraft] = useState(apiKey);
+  const [ggufDownloaded, setGgufDownloaded] = useState(false);
+  const [isStartingGguf, setIsStartingGguf] = useState(false);
   const { isSupported, browserName, errorMessage } = useWebGPU();
   const {
     selectedModelId,
@@ -67,6 +74,15 @@ export function ModelSelectionSettings() {
     downloadModel,
     clearCacheAndReloadModel,
   } = useLocalModel();
+
+  useEffect(() => {
+    if (!window.electronAPI) return;
+    void window.electronAPI.getLocalEngineStatus()
+      .then((status) => setGgufDownloaded(status.modelDownloaded))
+      .catch((error: unknown) => {
+        console.error('Tre GGUF durumu alınamadı:', error);
+      });
+  }, []);
 
   useEffect(() => {
     if (
@@ -118,8 +134,18 @@ export function ModelSelectionSettings() {
         <RadioGroup
           value={provider}
           onValueChange={(value) => {
-            if (value === 'default' || value === 'byok' || value === 'local') {
-              setProvider(value);
+            if (value === 'default' || value === 'byok' || value === 'local' || value === 'tre-gguf') {
+              if (value !== 'tre-gguf') {
+                setProvider(value);
+                return;
+              }
+              const api = window.electronAPI;
+              if (!api) return;
+              setIsStartingGguf(true);
+              void api.startLocalEngine()
+                .then(() => setProvider('tre-gguf'))
+                .catch(() => toast.error('Yerel motor başlatılamadı, tekrar deneyin'))
+                .finally(() => setIsStartingGguf(false));
             }
           }}
           className="gap-3"
@@ -130,7 +156,8 @@ export function ModelSelectionSettings() {
               key={option.value}
               htmlFor={`model-provider-${option.value}`}
               className={`flex items-start gap-3 rounded-lg border border-border/50 bg-secondary/30 p-3 ${
-                option.value === 'local' && !isSupported
+                (option.value === 'local' && !isSupported) ||
+                (option.value === 'tre-gguf' && (!window.electronAPI || !ggufDownloaded))
                   ? 'cursor-not-allowed opacity-50'
                   : 'cursor-pointer'
               }`}
@@ -138,7 +165,10 @@ export function ModelSelectionSettings() {
               <RadioGroupItem
                 id={`model-provider-${option.value}`}
                 value={option.value}
-                disabled={option.value === 'local' && !isSupported}
+                disabled={
+                  (option.value === 'local' && !isSupported) ||
+                  (option.value === 'tre-gguf' && (!window.electronAPI || !ggufDownloaded || isStartingGguf))
+                }
                 className="mt-1"
               />
               <span className="space-y-1">
@@ -149,7 +179,13 @@ export function ModelSelectionSettings() {
           ))}
         </RadioGroup>
 
-        {!isSupported && (
+        {isStartingGguf && (
+          <p className="text-sm text-muted-foreground" role="status" aria-live="polite">
+            Yerel motor başlatılıyor…
+          </p>
+        )}
+
+        {provider === 'local' && !isSupported && (
           <Alert variant="destructive">
             <AlertTitle>{browserName} tarayıcısında yerel motor kullanılamıyor</AlertTitle>
             <AlertDescription>{errorMessage}</AlertDescription>
@@ -248,6 +284,18 @@ export function ModelSelectionSettings() {
               </Alert>
             )}
           </div>
+        )}
+
+        {provider === 'tre-gguf' && (
+          <Alert>
+            <AlertTitle>Tre GGUF motoru</AlertTitle>
+            <AlertDescription>
+              Sohbet istekleri bu cihazdaki llama-server’a yönlendirilir.
+              {ggufDownloaded
+                ? ' Motor şu anda Tre Mağazası’ndan etkinleştirilebilir.'
+                : ' Önce Tre Mağazası’ndan modeli indirip etkinleştirin.'}
+            </AlertDescription>
+          </Alert>
         )}
 
         {provider === 'byok' && (

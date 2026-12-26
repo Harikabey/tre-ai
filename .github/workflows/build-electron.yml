@@ -31,12 +31,18 @@ jobs:
           - platform: windows
             runner: windows-latest
             target: win
+            llama_release: b13721
+            llama_asset: llama-b13721-bin-win-cpu-x64.zip
           - platform: macos
             runner: macos-latest
             target: mac
+            llama_release: ''
+            llama_asset: ''
           - platform: linux
             runner: ubuntu-latest
             target: linux
+            llama_release: b13721
+            llama_asset: llama-b13721-bin-ubuntu-x64.tar.gz
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -49,6 +55,50 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Download llama-server runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p resources/llama-server
+          release="${{ matrix.llama_release }}"
+          asset="${{ matrix.llama_asset }}"
+          if [[ -z "$asset" ]]; then
+            case "$(uname -m)" in
+              arm64|aarch64)
+                release="b13721"
+                asset="llama-b13721-bin-macos-arm64.tar.gz"
+                ;;
+              x86_64)
+                release="b4514"
+                asset="llama-b4514-bin-macos-x64.zip"
+                ;;
+              *) echo "Unsupported macOS runner architecture"; exit 1 ;;
+            esac
+          fi
+          gh release download "$release" \
+            --repo ggml-org/llama.cpp \
+            --pattern "$asset" \
+            --dir resources/llama-server
+
+      - name: Extract llama-server runtime (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Get-ChildItem resources/llama-server/*.zip | Select-Object -First 1
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath resources/llama-server -Force
+          Remove-Item -LiteralPath $archive.FullName
+
+      - name: Extract llama-server runtime (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          if compgen -G "resources/llama-server/*.zip" > /dev/null; then
+            unzip -q -o resources/llama-server/*.zip -d resources/llama-server
+            rm resources/llama-server/*.zip
+          else
+            tar -xzf resources/llama-server/*.tar.gz -C resources/llama-server
+            rm resources/llama-server/*.tar.gz
+          fi
 
       - name: Install TrustedSigning PowerShell module
         if: runner.os == 'Windows'

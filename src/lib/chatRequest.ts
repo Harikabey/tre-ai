@@ -189,6 +189,67 @@ export async function requestChatCompletion({
     }
   }
 
+  if (modelSelection.provider === 'tre-gguf') {
+    if (treGozImageUrl) {
+      return new Response(JSON.stringify({ error: 'Tre GGUF metin sohbetini destekler; görsel analizi için farklı bir motor seçin.' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (!window.electronAPI) {
+      return new Response(JSON.stringify({ error: 'Tre GGUF yalnızca TreAI masaüstü uygulamasında kullanılabilir.' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const status = await window.electronAPI.getLocalEngineStatus();
+    if (!status.running || !status.port) {
+      return new Response(JSON.stringify({ error: 'Yerel motor çalışmıyor. Tre Mağazası’ndan etkinleştirin.' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const sanitizedBody = sanitizePayloadValue(body) as Record<string, unknown>;
+    const messages = getTextMessages(body.messages);
+    if (!messages.length) {
+      return new Response(JSON.stringify({ error: 'Chat messages are required' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    const systemContext = sanitizedBody.treosMode === true
+      ? TREOS_JSON_SYSTEM_PROMPT
+      : typeof sanitizedBody.systemPrompt === 'string' && sanitizedBody.systemPrompt.trim()
+        ? sanitizedBody.systemPrompt.trim()
+        : [
+          "You are Tre, the user's helpful AI assistant.",
+          typeof sanitizedBody.language === 'string' ? `Respond in ${sanitizedBody.language}.` : null,
+          typeof sanitizedBody.personality === 'string' ? `Use a ${sanitizedBody.personality} personality.` : null,
+          typeof sanitizedBody.customPersonality === 'string' ? sanitizedBody.customPersonality : null,
+          typeof sanitizedBody.memoryContext === 'string' ? sanitizedBody.memoryContext : null,
+          typeof sanitizedBody.moodContext === 'string' ? sanitizedBody.moodContext : null,
+        ].filter((part): part is string => Boolean(part)).join('\n\n');
+
+    try {
+      return await fetch(`http://127.0.0.1:${status.port}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: serializePayload({
+          model: 'tre-gguf',
+          messages: [{ role: 'system', content: systemContext }, ...messages],
+          stream: true,
+        }),
+      });
+    } catch {
+      return new Response(JSON.stringify({ error: 'Yerel motor başlatılamadı, tekrar deneyin' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+  }
+
   if (modelSelection.provider === 'byok') {
     const apiKey = modelSelection.apiKey.trim();
     if (!apiKey) {

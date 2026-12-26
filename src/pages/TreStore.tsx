@@ -26,6 +26,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import ModuleCard from '@/components/ModuleCard';
+import { Progress } from '@/components/ui/progress';
 import {
   Dialog,
   DialogContent,
@@ -35,6 +36,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useSystemCapabilities } from '@/hooks/useSystemCapabilities';
+import { useModelSelection } from '@/hooks/useModelSelection';
 import {
   installPlugin,
   removePlugin,
@@ -60,6 +62,7 @@ const pluginIcons = {
   z3: Cpu,
   'tre-goz': Camera,
   'tre-not': StickyNote,
+  'tre-gguf': Cpu,
 } satisfies Record<PluginId, typeof Cpu>;
 
 type AgentModuleId = 'treos' | 'trejen' | 'tremeji' | 'simitci' | 'tre-nt' | 'treforge' | 'tre-fik';
@@ -74,6 +77,7 @@ const pluginGradients: Record<PluginId, string> = {
   z3: 'from-violet-500/15 via-card to-fuchsia-500/10',
   'tre-goz': 'from-cyan-500/15 via-card to-blue-500/10',
   'tre-not': 'from-amber-500/15 via-card to-yellow-500/10',
+  'tre-gguf': 'from-violet-500/15 via-card to-fuchsia-500/10',
 };
 
 const categories = [
@@ -105,6 +109,7 @@ const formatSize = (bytes: number) => {
 const Store = () => {
   const navigate = useNavigate();
   const capabilities = useSystemCapabilities();
+  const { setProvider } = useModelSelection();
   const [installed, setInstalled] = useState<PluginId[]>([]);
   const [busyPlugin, setBusyPlugin] = useState<PluginId | null>(null);
   const [output, setOutput] = useState<Partial<Record<PluginId, string>>>({});
@@ -120,7 +125,35 @@ const Store = () => {
   const [treOsConsentGranted, setTreOsConsentGranted] = useState(
     () => localStorage.getItem('treos_consent_granted') === 'true',
   );
+  const [ggufStatus, setGgufStatus] = useState<{
+    modelDownloaded: boolean;
+    running: boolean;
+    port: number | null;
+  }>({ modelDownloaded: false, running: false, port: null });
+  const [ggufBusy, setGgufBusy] = useState(false);
+  const [ggufProgress, setGgufProgress] = useState<{
+    task: 'model' | 'runtime';
+    downloadedBytes: number;
+    totalBytes: number;
+    percent: number | null;
+  } | null>(null);
   const stockfishStop = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api) return;
+    let active = true;
+    const unsubscribe = api.onLocalEngineProgress(setGgufProgress);
+    void api.getLocalEngineStatus()
+      .then((status) => { if (active) setGgufStatus(status); })
+      .catch((error: unknown) => {
+        if (active) toast.error(error instanceof Error ? error.message : 'Yerel motor durumu alınamadı.');
+      });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -205,6 +238,46 @@ const Store = () => {
       toast.error(error instanceof Error ? error.message : 'Eklenti kaldırılamadı.');
     } finally {
       setBusyPlugin(null);
+    }
+  };
+
+  const handleGgufDownload = async () => {
+    const api = window.electronAPI;
+    if (!api) {
+      toast.error('Yerel Motor yalnızca TreAI masaüstü uygulamasında kullanılabilir.');
+      return;
+    }
+    setGgufBusy(true);
+    setGgufProgress(null);
+    try {
+      setGgufStatus(await api.downloadLocalModel());
+      toast.success('Tre GGUF modeli indirildi.');
+    } catch {
+      toast.error('İndirme başarısız');
+    } finally {
+      setGgufBusy(false);
+      setGgufProgress(null);
+    }
+  };
+
+  const handleGgufActivate = async () => {
+    const api = window.electronAPI;
+    if (!api) {
+      toast.error('Yerel Motor yalnızca TreAI masaüstü uygulamasında kullanılabilir.');
+      return;
+    }
+    setGgufBusy(true);
+    setGgufProgress(null);
+    try {
+      const status = await api.startLocalEngine();
+      setGgufStatus((current) => ({ ...current, ...status }));
+      setProvider('tre-gguf');
+      toast.success(`Yerel Motor etkin. Sohbetler ${status.port} portunda çalışıyor.`);
+    } catch {
+      toast.error('Yerel motor başlatılamadı, tekrar deneyin');
+    } finally {
+      setGgufBusy(false);
+      setGgufProgress(null);
     }
   };
 
@@ -423,6 +496,8 @@ const Store = () => {
     const busy = busyPlugin === plugin.id;
     const requirements = plugin.id === 'tre-goz'
       ? ['📷 Kamera', '📁 Dosya erişimi']
+      : plugin.id === 'tre-gguf'
+      ? ['💾 ~4.5 GB disk', '🖥️ TreAI masaüstü']
       : plugin.id === 'image'
       ? ['🖼️ JPEG', '📷 Dosya']
       : plugin.id === 'papaparse'
@@ -446,6 +521,38 @@ const Store = () => {
         className={className}
       >
         <p className="mb-3 text-xs text-muted-foreground">Boyut: {plugin.sizeLabel}</p>
+        {plugin.id === 'tre-gguf' && (
+          <div className="mb-3 space-y-3">
+            <p className="text-xs text-muted-foreground">
+              Model diske indirilir ve TreAI ile birlikte gelen llama-server tarafından çalıştırılır.
+            </p>
+            {ggufBusy && !ggufProgress && (
+              <p className="text-xs text-muted-foreground" role="status" aria-live="polite">
+                Yerel motor başlatılıyor…
+              </p>
+            )}
+            {ggufBusy && ggufProgress && (
+              <div className="space-y-1.5" role="status" aria-live="polite">
+                <div className="flex justify-between gap-2 text-xs">
+                  <span>{ggufProgress.task === 'runtime' ? 'llama-server indiriliyor…' : 'Model indiriliyor…'}</span>
+                  <span>{ggufProgress.percent === null ? '' : `${ggufProgress.percent}%`}</span>
+                </div>
+                <Progress
+                  value={ggufProgress.percent ?? 5}
+                  aria-label="Yerel motor indirme ilerlemesi"
+                />
+              </div>
+            )}
+            {ggufStatus.running && (
+              <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400" role="status">
+                Etkin · 127.0.0.1:{ggufStatus.port}
+              </p>
+            )}
+            {!window.electronAPI && (
+              <p className="text-xs text-muted-foreground">İndirme ve çalıştırma için TreAI masaüstü sürümü gerekir.</p>
+            )}
+          </div>
+        )}
         {plugin.note && <p className="mb-3 break-words rounded-md bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-300">{plugin.note}</p>}
         {compatibility.length > 0 && (
           <ul className="mb-3 list-disc space-y-1 break-words pl-5 text-xs text-destructive">
@@ -474,6 +581,31 @@ const Store = () => {
             <img src={processedImage} alt="İşlenmiş JPEG görseli" className="max-h-44 max-w-full rounded border border-border" />
           </a>
         )}
+        {plugin.id === 'tre-gguf' ? (
+          <div className="mt-auto flex w-full flex-wrap items-center gap-2">
+            {!ggufStatus.modelDownloaded ? (
+              <Button
+                size="sm"
+                className="w-full whitespace-normal"
+                onClick={() => void handleGgufDownload()}
+                disabled={ggufBusy || !window.electronAPI}
+              >
+                {ggufBusy ? <Loader2 className="animate-spin" /> : <Package />}
+                İndir
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                className="w-full whitespace-normal"
+                onClick={() => void handleGgufActivate()}
+                disabled={ggufBusy || !window.electronAPI}
+              >
+                {ggufBusy ? <Loader2 className="animate-spin" /> : ggufStatus.running ? <Check /> : <Package />}
+                {ggufStatus.running ? 'Sohbette kullan' : 'Etkinleştir'}
+              </Button>
+            )}
+          </div>
+        ) : (
         <div className="mt-auto flex w-full flex-wrap items-center gap-2">
           {plugin.id === 'tre-goz' ? (
             isInstalled ? (
@@ -542,6 +674,7 @@ const Store = () => {
           )}
           {isInstalled && <span className="self-center text-xs text-emerald-600 dark:text-emerald-400">Kurulu</span>}
         </div>
+        )}
       </ModuleCard>
     );
   };

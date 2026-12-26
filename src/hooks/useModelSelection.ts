@@ -1,7 +1,7 @@
 // FILE: src/hooks/useModelSelection.ts
 import { useCallback, useEffect, useState } from 'react';
 
-export type ModelProvider = 'default' | 'byok' | 'local';
+export type ModelProvider = 'default' | 'byok' | 'local' | 'tre-gguf';
 export type ApiProvider = 'groq' | 'openrouter';
 
 export interface ModelSelection {
@@ -19,7 +19,7 @@ const DEFAULT_SELECTION: ModelSelection = {
 };
 
 const isModelProvider = (value: unknown): value is ModelProvider =>
-  value === 'default' || value === 'byok' || value === 'local';
+  value === 'default' || value === 'byok' || value === 'local' || value === 'tre-gguf';
 
 const isApiProvider = (value: unknown): value is ApiProvider =>
   value === 'groq' || value === 'openrouter';
@@ -76,6 +76,7 @@ export function useModelSelection() {
     setApiKey,
     setApiProvider,
     isConfigured: selection.provider === 'default' ||
+      selection.provider === 'tre-gguf' ||
       (selection.provider === 'byok' && selection.apiKey.trim().length > 0),
   };
 }
