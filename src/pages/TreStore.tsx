@@ -475,12 +475,34 @@ const Store = () => {
           </a>
         )}
         <div className="mt-auto flex w-full flex-wrap items-center gap-2">
-          {plugin.id === 'tre-goz' || plugin.id === 'tre-not' ? (
+          {plugin.id === 'tre-goz' ? (
             isInstalled ? (
               <Button size="sm" className="w-full whitespace-normal" variant="outline" onClick={() => void handleRemove(plugin.id)} disabled={busy}>
                 {busy ? <Loader2 className="animate-spin" /> : <Trash2 />}
                 Devre dışı bırak
               </Button>
+            ) : (
+              <Button
+                size="sm"
+                className="w-full whitespace-normal"
+                onClick={() => void handleInstall(plugin.id)}
+                disabled={busy || capabilities.checking}
+              >
+                {busy ? <Loader2 className="animate-spin" /> : <Package />}
+                Etkinleştir
+              </Button>
+            )
+          ) : plugin.id === 'tre-not' ? (
+            isInstalled ? (
+              <>
+                <Button size="sm" className="flex-1 whitespace-normal" onClick={() => navigate('/Tre-Not')} disabled={busy}>
+                  <Check /> Kullan
+                </Button>
+                <Button size="sm" className="flex-1 whitespace-normal" variant="outline" onClick={() => void handleRemove(plugin.id)} disabled={busy}>
+                  {busy ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                  Devre dışı bırak
+                </Button>
+              </>
             ) : (
               <Button
                 size="sm"

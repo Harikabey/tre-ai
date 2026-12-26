@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Camera, Eraser, Loader2, Save, Sparkles, StickyNote, Trash2, Wifi, WifiOff } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Camera, ChevronDown, ChevronUp, Eraser, History, Loader2, Plus, Save, Sparkles, StickyNote, Trash2, Wifi, WifiOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { useAuth } from '@/hooks/useAuth';
 import { isSupabaseConfigured, supabase } from '@/integrations/supabase/client';
 import { verifyInstalledPlugins } from '@/lib/storePlugins';
@@ -13,6 +14,20 @@ const CANVAS_WIDTH = 1200;
 const CANVAS_HEIGHT = 700;
 const OLLAMA_URL = 'http://localhost:11434/api/chat';
 const IMAGE_ANALYSIS_PROMPT = 'Görseldeki el yazısını mümkün olduğunca doğru şekilde yazıya çevir. Sadece okunabilen metni, satır düzenini koruyarak döndür; okunmayan bölümleri tahmin etme.';
+
+interface SavedNote {
+  id: string;
+  title: string;
+  content: string;
+  drawing_data: string | null;
+  subject: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const stripDrawingMarkdown = (content: string) => content
+  .replace(/\n\n!\[Tre-Not çizimi]\(data:image\/png;base64,[^)]+\)\s*$/, '')
+  .replace(/!\[Tre-Not çizimi]\(data:image\/png;base64,[^)]+\)\s*$/, '');
 
 const readImageAsDataUrl = (file: File): Promise<string> => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -90,6 +105,10 @@ const TreNotPage = () => {
   const [analyzing, setAnalyzing] = useState(false);
   const [drawingData, setDrawingData] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [savedNotes, setSavedNotes] = useState<SavedNote[]>([]);
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
 
   useEffect(() => {
     const updateOnlineStatus = () => setOnline(navigator.onLine);
@@ -100,6 +119,42 @@ const TreNotPage = () => {
       window.removeEventListener('offline', updateOnlineStatus);
     };
   }, []);
+
+  const loadHistory = useCallback(async () => {
+    if (!isSupabaseConfigured || !user) return;
+    setHistoryLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('notes')
+        .select('id,title,content,drawing_data,subject,created_at,updated_at')
+        .eq('user_id', user.id)
+        .order('updated_at', { ascending: false })
+        .limit(30);
+      if (error) throw error;
+      setSavedNotes((data ?? []) as SavedNote[]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Not geçmişi yüklenemedi.');
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (user) void loadHistory();
+  }, [loadHistory, user]);
+
+  useEffect(() => {
+    if (mode !== 'drawing' || !drawingData || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    const image = new Image();
+    image.onload = () => {
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    };
+    image.src = drawingData;
+  }, [mode, drawingData]);
 
   const getCanvasPoint = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = event.currentTarget;
@@ -161,6 +216,44 @@ const TreNotPage = () => {
     toast.success('Çizim PNG olarak indirildi ve nota eklendi.');
   };
 
+  const startNewNote = () => {
+    setSelectedNoteId(null);
+    setTitle('');
+    setSubject('');
+    setContent('');
+    setDrawingData(null);
+    setAnalysis('');
+    setMode('text');
+    clearDrawing();
+  };
+
+  const openSavedNote = (note: SavedNote) => {
+    setSelectedNoteId(note.id);
+    setTitle(note.title === 'Başlıksız not' ? '' : note.title);
+    setSubject(note.subject ?? '');
+    setContent(stripDrawingMarkdown(note.content));
+    setDrawingData(note.drawing_data);
+    setAnalysis('');
+    setMode(note.drawing_data ? 'drawing' : 'text');
+  };
+
+  const deleteSavedNote = async (note: SavedNote) => {
+    if (!window.confirm(`"${note.title}" notunu silmek istiyor musunuz?`)) return;
+    if (!user) {
+      toast.error('Not silmek için oturum açın.');
+      return;
+    }
+    try {
+      const { error } = await supabase.from('notes').delete().eq('id', note.id).eq('user_id', user.id);
+      if (error) throw error;
+      setSavedNotes((current) => current.filter((item) => item.id !== note.id));
+      if (selectedNoteId === note.id) startNewNote();
+      toast.success('Not silindi.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Not silinemedi.');
+    }
+  };
+
   const saveNote = async () => {
     if (!isSupabaseConfigured) {
       toast.error('Notları kaydetmek için Supabase bağlantısı yapılandırılmalı.');
@@ -186,16 +279,34 @@ const TreNotPage = () => {
       : noteContent;
     setSaving(true);
     try {
-      const { error } = await supabase.from('notes').insert({
+      const noteValues = {
         user_id: user.id,
         title: noteTitle || 'Başlıksız not',
         content: fullContent,
         drawing_data: savedDrawing,
         subject: subject.trim() || null,
-      });
+      };
+      let error: { message: string } | null = null;
+      if (selectedNoteId) {
+        const result = await supabase
+          .from('notes')
+          .update(noteValues)
+          .eq('id', selectedNoteId)
+          .eq('user_id', user.id);
+        error = result.error;
+      } else {
+        const result = await supabase
+          .from('notes')
+          .insert(noteValues)
+          .select('id')
+          .single();
+        error = result.error;
+        if (!error && result.data) setSelectedNoteId(result.data.id);
+      }
       if (error) throw error;
       setDrawingData(savedDrawing);
-      toast.success('Not Supabase’e kaydedildi.');
+      await loadHistory();
+      toast.success(selectedNoteId ? 'Not güncellendi.' : 'Not Supabase’e kaydedildi.');
     } catch (error) {
       console.error('Tre-Not kaydedilemedi:', error);
       toast.error(error instanceof Error ? error.message : 'Not kaydedilemedi.');
@@ -288,6 +399,10 @@ const TreNotPage = () => {
           {online ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
           {online ? 'Çevrimiçi' : 'Çevrimdışı'}
         </span>
+        <Button variant="outline" onClick={startNewNote} className="gap-2">
+          <Plus className="h-4 w-4" />
+          Yeni
+        </Button>
         <Button onClick={() => void saveNote()} disabled={saving} className="gap-2">
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           Kaydet
@@ -295,6 +410,64 @@ const TreNotPage = () => {
       </header>
 
       <div className="flex flex-1 flex-col gap-4 p-4 sm:p-6">
+        <Collapsible open={historyOpen} onOpenChange={setHistoryOpen}>
+          <div className="overflow-hidden rounded-xl border border-white/10 bg-slate-900/50">
+            <CollapsibleTrigger asChild>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-slate-200 hover:bg-white/5"
+              >
+                <History className="h-4 w-4 text-amber-300" />
+                <span className="flex-1">Kaydedilen Notlar</span>
+                <span className="text-xs text-slate-400">{savedNotes.length}</span>
+                {historyOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="border-t border-white/10 p-2">
+                {historyLoading ? (
+                  <div className="flex items-center gap-2 px-2 py-3 text-xs text-slate-400">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Geçmiş yükleniyor...
+                  </div>
+                ) : savedNotes.length === 0 ? (
+                  <p className="px-2 py-3 text-xs text-slate-400">Henüz kaydedilmiş not yok.</p>
+                ) : (
+                  <div className="grid max-h-56 gap-2 overflow-y-auto">
+                    {savedNotes.map((note) => (
+                      <div
+                        key={note.id}
+                        className={`flex items-center gap-2 rounded-lg border px-3 py-2 ${selectedNoteId === note.id ? 'border-amber-300/40 bg-amber-300/10' : 'border-white/10 bg-slate-950/40'}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openSavedNote(note)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <span className="block truncate text-sm font-medium text-slate-100">{note.title}</span>
+                          <span className="mt-0.5 block truncate text-xs text-slate-400">
+                            {note.subject ? `${note.subject} · ` : ''}
+                            {new Date(note.updated_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}
+                          </span>
+                        </button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 shrink-0 text-slate-400 hover:text-red-300"
+                          aria-label={`${note.title} notasını sil`}
+                          onClick={() => void deleteSavedNote(note)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </CollapsibleContent>
+          </div>
+        </Collapsible>
+
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(180px,0.35fr)]">
           <Input
             value={title}
