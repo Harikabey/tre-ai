@@ -59,6 +59,7 @@ jobs:
       - name: Download llama-server runtime
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           mkdir -p resources/llama-server
           release="${{ matrix.llama_release }}"
@@ -114,6 +115,9 @@ jobs:
           version="$RELEASE_VERSION"
           if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
             version="${version#v}"
+          fi
+          if [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+            version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
           fi
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Release version must be numeric, got: $RELEASE_VERSION"
@@ -176,6 +180,9 @@ jobs:
           version="$RELEASE_VERSION"
           if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
             version="${version#v}"
+          fi
+          if [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+            version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
           fi
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Release version must be numeric, got: $RELEASE_VERSION"
@@ -241,6 +248,9 @@ jobs:
           RELEASE_TAG: ${{ env.RELEASE_TAG }}
         run: |
           version="${VERSION#v}"
+          if [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+            version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+          fi
           gh release create "$RELEASE_TAG" \
             "release-assets/Tre-${version}.exe" \
             "release-assets/Tre-${version}.exe.blockmap" \
