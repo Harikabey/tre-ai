@@ -78,11 +78,14 @@ export function ModelSelectionSettings() {
   useEffect(() => {
     if (!window.electronAPI) return;
     void window.electronAPI.getLocalEngineStatus()
-      .then((status) => setGgufDownloaded(status.modelDownloaded))
+      .then((status) => {
+        setGgufDownloaded(status.modelDownloaded);
+        if (status.running) setProvider('tre-gguf');
+      })
       .catch((error: unknown) => {
         console.error('Tre GGUF durumu alınamadı:', error);
       });
-  }, []);
+  }, [setProvider]);
 
   useEffect(() => {
     if (
@@ -140,10 +143,23 @@ export function ModelSelectionSettings() {
                 return;
               }
               const api = window.electronAPI;
-              if (!api) return;
+              if (!api) {
+                toast.error('Tre GGUF yalnızca TreAI masaüstü uygulamasında kullanılabilir.');
+                return;
+              }
               setIsStartingGguf(true);
-              void api.startLocalEngine()
-                .then(() => setProvider('tre-gguf'))
+              void api.getLocalEngineStatus()
+                .then((status) => {
+                  setGgufDownloaded(status.modelDownloaded);
+                  if (!status.modelDownloaded) {
+                    toast.error('Önce Tre Mağazası’ndan Yerel Motor modelini indirin.');
+                    return;
+                  }
+                  return api.startLocalEngine();
+                })
+                .then((engineStatus) => {
+                  if (engineStatus) setProvider('tre-gguf');
+                })
                 .catch(() => toast.error('Yerel motor başlatılamadı, tekrar deneyin'))
                 .finally(() => setIsStartingGguf(false));
             }
@@ -156,8 +172,7 @@ export function ModelSelectionSettings() {
               key={option.value}
               htmlFor={`model-provider-${option.value}`}
               className={`flex items-start gap-3 rounded-lg border border-border/50 bg-secondary/30 p-3 ${
-                (option.value === 'local' && !isSupported) ||
-                (option.value === 'tre-gguf' && (!window.electronAPI || !ggufDownloaded))
+                option.value === 'local' && !isSupported
                   ? 'cursor-not-allowed opacity-50'
                   : 'cursor-pointer'
               }`}
@@ -167,7 +182,7 @@ export function ModelSelectionSettings() {
                 value={option.value}
                 disabled={
                   (option.value === 'local' && !isSupported) ||
-                  (option.value === 'tre-gguf' && (!window.electronAPI || !ggufDownloaded || isStartingGguf))
+                  (option.value === 'tre-gguf' && isStartingGguf)
                 }
                 className="mt-1"
               />

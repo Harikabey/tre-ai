@@ -65,7 +65,7 @@ const pluginIcons = {
   'tre-gguf': Cpu,
 } satisfies Record<PluginId, typeof Cpu>;
 
-type AgentModuleId = 'treos' | 'trejen' | 'tremeji' | 'simitci' | 'tre-nt' | 'treforge' | 'tre-fik';
+type AgentModuleId = 'treos' | 'trejen' | 'tremeji' | 'simitci' | 'tre-nt' | 'treforge' | 'tre-akademi' | 'tre-fik';
 type StoreModuleId = AgentModuleId | PluginId;
 
 const pluginGradients: Record<PluginId, string> = {
@@ -81,7 +81,7 @@ const pluginGradients: Record<PluginId, string> = {
 };
 
 const categories = [
-  { id: 'custom-tre', title: 'Özelleştirilmiş Tre', modules: ['treos', 'trejen', 'tremeji', 'simitci', 'tre-nt', 'treforge'] },
+  { id: 'custom-tre', title: 'Özelleştirilmiş Tre', modules: ['treos', 'trejen', 'tremeji', 'simitci', 'tre-nt', 'treforge', 'tre-akademi'] },
   { id: 'extensions', title: 'Tre Eklentisi', modules: STORE_PLUGINS.map((plugin) => plugin.id) },
   { id: 'creativity', title: 'Yaratıcılık', modules: ['trejen', 'tre-nt', 'image'] },
   { id: 'data-analysis', title: 'Veri Analizi', modules: ['tre-fik', 'treforge', 'papaparse', 'graphviz'] },
@@ -687,6 +687,7 @@ const Store = () => {
       || moduleId === 'simitci'
       || moduleId === 'tre-nt'
       || moduleId === 'treforge'
+      || moduleId === 'tre-akademi'
       || moduleId === 'tre-fik'
     ) {
       return renderAgentCard(moduleId, className);
